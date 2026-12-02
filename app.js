@@ -1,21 +1,23 @@
 'use strict';
 (() => {
-const APP_VERSION = '3.2';
+/* Versionspflege: APP_VERSION hier, VERSION in sw.js und ?v= in index.html immer gemeinsam erhöhen. */
+const APP_VERSION = '3.3';
 // Im Test-Repo direkt das laufend aktualisierte Datenpaket der bisherigen App lesen
 const DATA_URL = location.pathname.startsWith('/gesundheit-neu/') ? '/gesundheit-app/data.enc.json' : 'data.enc.json';
 const PREVIEW = !!window.GESUNDHEIT_PREVIEW;
+const Lib = window.GesundheitLib;
 
 const $ = (s, r = document) => r.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = s => Lib.esc(s);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('gn-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('gn-' + k, JSON.stringify(v)); } catch {} }
 };
 
 /* ---------- Datum & Zahlen ---------- */
-const D = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d, 12); };
-const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const shift = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return iso(d); };
+const D = s => Lib.D(s);
+const iso = d => Lib.iso(d);
+const shift = (s, n) => Lib.shift(s, n);
 const dayDiff = (a, b) => Math.round((D(a) - D(b)) / 864e5);
 const fmtDate = (s, o) => D(s).toLocaleDateString('de-DE', o);
 const rel = s => { const n = dayDiff(TODAY, s); return n <= 0 ? 'heute' : n === 1 ? 'gestern' : n < 7 ? `vor ${n} Tagen` : fmtDate(s, { day: 'numeric', month: 'short' }); };
@@ -49,7 +51,8 @@ const last = m => m?.points.at(-1);
 const pts = (m, from, to) => m.points.filter(p => p.date >= from && p.date <= to);
 // Intensität wird als Wochenziel geführt (Empfehlung: 150 min); in Tagesgrafiken gilt ein Siebtel davon.
 const GOAL_DEFAULT = { steps: 8000, sleep: 7.5, intensityWeek: 150 };
-const goalFor = id => id === 'intensity' ? store.get('goal-intensityWeek', GOAL_DEFAULT.intensityWeek) / 7 : id in GOAL_DEFAULT ? store.get('goal-' + id, GOAL_DEFAULT[id]) : null;
+const goalNum = (k, d) => { const v = store.get(k, d); return Number.isFinite(v) && v > 0 ? v : d; };
+const goalFor = id => id === 'intensity' ? goalNum('goal-intensityWeek', GOAL_DEFAULT.intensityWeek) / 7 : id in GOAL_DEFAULT ? goalNum('goal-' + id, GOAL_DEFAULT[id]) : null;
 
 function prepare(d) {
   d.metrics = d.metrics.filter(m => m && Array.isArray(m.points));
@@ -90,7 +93,16 @@ function weekly(points) {
   return [...map].map(([k, v]) => ({ date: shift(k, 3), week: k, value: mean(v) }));
 }
 function movingAvg(points, n = 7) {
-  return points.map(p => ({ date: p.date, value: mean(points.filter(q => q.date <= p.date && q.date > shift(p.date, -n)).map(q => q.value)) }));
+  // Ein Durchlauf: laufende Summe über ein Datumsfenster von n Tagen
+  const out = [];
+  let i0 = 0, sum = 0, count = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i], from = shift(p.date, -n);
+    sum += p.value; count++;
+    while (i0 < i && points[i0].date <= from) { sum -= points[i0].value; count--; i0++; }
+    out.push({ date: p.date, value: count ? sum / count : null });
+  }
+  return out;
 }
 let scrub = null;
 function chart(m, from, to, opt = {}) {
@@ -131,17 +143,33 @@ function chart(m, from, to, opt = {}) {
 }
 function bindScrub(m, onPick, onReset) {
   const svg = $('#chart'); if (!svg || !scrub) return;
-  const move = ev => {
-    const r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * scrub.W;
-    let best = scrub.pts[0]; for (const q of scrub.pts) if (Math.abs(q.x - vx) < Math.abs(best.x - vx)) best = q;
+  let idx = scrub.pts.length - 1;
+  const show = i => {
+    const best = scrub.pts[Math.max(0, Math.min(scrub.pts.length - 1, i))];
+    idx = scrub.pts.indexOf(best);
     $('#scrubG').setAttribute('visibility', 'visible');
     const l = $('#scrubLine'); l.setAttribute('x1', best.x); l.setAttribute('x2', best.x);
     const c = $('#scrubDot'); c.setAttribute('cx', best.x); c.setAttribute('cy', best.y);
     onPick(best.p, scrub.wk);
   };
+  const move = ev => {
+    const r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * scrub.W;
+    let best = scrub.pts[0], bi = 0;
+    scrub.pts.forEach((q, i) => { if (Math.abs(q.x - vx) < Math.abs(best.x - vx)) { best = q; bi = i; } });
+    idx = bi; show(idx);
+  };
   const end = () => { $('#scrubG')?.setAttribute('visibility', 'hidden'); onReset(); };
+  svg.setAttribute('tabindex', '0');
+  svg.setAttribute('aria-description', 'Mit Pfeiltasten einzelnen Messwert wählen');
   svg.addEventListener('pointerdown', move); svg.addEventListener('pointermove', move);
   svg.addEventListener('pointerup', end); svg.addEventListener('pointerleave', end); svg.addEventListener('pointercancel', end);
+  svg.addEventListener('keydown', ev => {
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      show(idx + (ev.key === 'ArrowLeft' ? -1 : 1));
+    } else if (ev.key === 'Escape' || ev.key === 'Enter') { end(); }
+  });
+  svg.addEventListener('blur', end);
 }
 function ring(cls, label, pct, value, sub, go) {
   const r = 34, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, pct || 0));
@@ -291,12 +319,21 @@ function viewBody() {
 /* ---------- Ansicht: Mehr ---------- */
 function viewMehr() {
   const built = DATA.built ? new Date(DATA.built) : null;
-  const g = id => store.get('goal-' + id, GOAL_DEFAULT[id]);
+  const g = id => goalNum('goal-' + id, GOAL_DEFAULT[id]);
+  const theme = store.get('theme', 'system');
   return `<header class="head"><h1>Mehr</h1></header>
+<section class="sec"><div class="secHead"><h2>Darstellung</h2></div><form class="card form" id="themeForm">
+<label for="themePick">Erscheinungsbild<select id="themePick">
+<option value="system"${theme === 'system' ? ' selected' : ''}>System</option>
+<option value="light"${theme === 'light' ? ' selected' : ''}>Hell</option>
+<option value="dark"${theme === 'dark' ? ' selected' : ''}>Dunkel</option>
+</select></label>
+</form></section>
 <section class="sec"><div class="secHead"><h2>Tagesziele</h2></div><form class="card form" id="goalForm">
 <label for="goal-steps">Schritte pro Tag<input id="goal-steps" type="number" inputmode="numeric" min="1000" max="60000" step="500" value="${g('steps')}"></label>
 <label for="goal-sleep">Schlaf in Stunden<input id="goal-sleep" type="number" inputmode="decimal" min="4" max="12" step="0.25" value="${g('sleep')}"></label>
 <label for="goal-intensityWeek">Intensitätsminuten pro Woche<input id="goal-intensityWeek" type="number" inputmode="numeric" min="30" max="1500" step="10" value="${g('intensityWeek')}"></label>
+<p class="note" id="goalMsg" role="status"></p>
 </form></section>
 <section class="sec"><div class="secHead"><h2>Verknüpfungen</h2></div><div class="list">${garmlinkRow()}</div></section>
 <section class="sec"><div class="secHead"><h2>Daten</h2></div><div class="card stack">
@@ -305,24 +342,33 @@ function viewMehr() {
 ${(DATA.notes || []).length ? `<details class="notes"><summary>Hinweise zu den Daten</summary><p class="note">${esc(DATA.notes.join(' '))}</p></details>` : ''}
 ${IS_DEMO ? '' : '<button class="btn" id="refreshBtn">Neue Daten laden</button>'}<p class="note" id="refreshMsg" role="status"></p></div></section>
 <section class="sec"><div class="secHead"><h2>Zugang</h2></div><div class="card stack">
-<p class="note">${IS_DEMO ? 'Im Beispielmodus wird nichts gespeichert oder geladen.' : 'Die Werte werden nur auf diesem Gerät entschlüsselt. Beim Abmelden werden der gespeicherte Zugang, die KI-Schlüssel und der Coach-Verlauf gelöscht.'}</p>
+<p class="note">${IS_DEMO ? 'Im Beispielmodus wird nichts gespeichert oder geladen.' : 'Die Werte werden nur auf diesem Gerät entschlüsselt. KI-Schlüssel werden mit dem Entsperr-Schlüssel verschlüsselt abgelegt. Beim Abmelden werden der gespeicherte Zugang, die KI-Schlüssel und der Coach-Verlauf gelöscht.'}</p>
 <button class="btn danger" id="logoutBtn">${IS_DEMO ? 'Beispielmodus beenden' : 'Abmelden und sperren'}</button></div></section>
 <p class="note">Gesundheit ${APP_VERSION}</p>`;
 }
 
 /* ---------- Navigation ---------- */
 const Coach = window.GesundheitCoach;
-Coach.init({ data: () => DATA, today: () => TODAY, demo: () => IS_DEMO, goals: () => ({ steps: goalFor('steps'), sleep: goalFor('sleep'), intensityWeek: store.get('goal-intensityWeek', GOAL_DEFAULT.intensityWeek) }) });
+Coach.init({ data: () => DATA, today: () => TODAY, demo: () => IS_DEMO, wrapKey: () => sessionKey, goals: () => ({ steps: goalFor('steps'), sleep: goalFor('sleep'), intensityWeek: goalNum('goal-intensityWeek', GOAL_DEFAULT.intensityWeek) }) });
 const TABS = { heute: viewHeute, trends: viewTrends, aktivitaeten: viewActs, koerper: viewBody, coach: Coach.view, mehr: viewMehr };
 let tab = 'heute'; const scrollPos = {};
+function applyTheme() {
+  const t = store.get('theme', 'system');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
 function route() {
   if (!DATA) return;
-  const h = location.hash.slice(1) || 'heute', view = $('#view');
+  let h = location.hash.slice(1) || 'heute', view = $('#view');
   let html, isDetail = false;
   const mm = /^m-(\d+)$/.exec(h), am = /^a-(\d+)$/.exec(h);
   if (mm && DATA.metrics[+mm[1]]) { html = viewMetric(DATA.metrics[+mm[1]]); isDetail = true; }
   else if (am && DATA.activities[+am[1]]) { html = viewAct(DATA.activities[+am[1]]); isDetail = true; }
-  else { tab = TABS[h] ? h : 'heute'; html = TABS[tab](); }
+  else if (TABS[h]) { tab = h; html = TABS[tab](); }
+  else {
+    tab = 'heute'; html = TABS.heute();
+    if (h !== 'heute') history.replaceState(null, '', location.pathname + location.search + '#heute');
+  }
   view.innerHTML = html;
   for (const a of document.querySelectorAll('.tabs a')) a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   window.scrollTo(0, isDetail ? 0 : (scrollPos[tab] || 0));
@@ -345,14 +391,24 @@ document.addEventListener('click', ev => {
   else if (t.id === 'refreshBtn') refresh();
 });
 document.addEventListener('change', ev => {
+  if (ev.target.id === 'themePick') {
+    store.set('theme', ev.target.value); applyTheme(); return;
+  }
   const m = /^goal-(steps|sleep|intensityWeek)$/.exec(ev.target.id || ''); if (!m) return;
-  const v = parseFloat(ev.target.value); if (Number.isFinite(v) && v > 0) store.set('goal-' + m[1], v); else ev.target.value = store.get('goal-' + m[1], GOAL_DEFAULT[m[1]]);
+  const v = parseFloat(ev.target.value);
+  if (Number.isFinite(v) && v > 0) {
+    store.set('goal-' + m[1], v);
+    const msg = $('#goalMsg'); if (msg) msg.textContent = 'Ziel gespeichert.';
+  } else {
+    ev.target.value = goalNum('goal-' + m[1], GOAL_DEFAULT[m[1]]);
+    const msg = $('#goalMsg'); if (msg) msg.textContent = 'Ungültiger Wert — Standard wiederhergestellt.';
+  }
 });
-document.addEventListener('submit', ev => { if (ev.target.id === 'goalForm') ev.preventDefault(); });
+document.addEventListener('submit', ev => { if (ev.target.id === 'goalForm' || ev.target.id === 'themeForm') ev.preventDefault(); });
 window.addEventListener('hashchange', route);
 
 /* ---------- Verschlüsselung (Format gesundheit-v1) ---------- */
-const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const unb64 = s => Lib.unb64(s);
 const keyId = e => `${e.salt}:${e.iterations}`;
 async function loadEnvelope() {
   const r = await fetch(DATA_URL, { cache: 'no-store' }); if (!r.ok) throw new Error('Datenpaket nicht verfügbar');
@@ -362,7 +418,8 @@ async function loadEnvelope() {
 }
 async function deriveKey(password, e) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(e.salt), iterations: e.iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  // encrypt: Coach-API-Schlüssel at-rest wrappen; decrypt: data.enc.json öffnen
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(e.salt), iterations: e.iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 async function decrypt(key, e) {
   const bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: new TextEncoder().encode('gesundheit-v1'), tagLength: 128 }, key, unb64(e.ciphertext)));
@@ -371,18 +428,7 @@ async function decrypt(key, e) {
   return d;
 }
 // Gemerkter Zugang: der Schlüssel liegt nicht exportierbar in IndexedDB, das Passwort wird nie gespeichert.
-function idb(action, value) {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open('gesundheit-neu', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('keys');
-    r.onerror = () => reject(r.error);
-    r.onsuccess = () => {
-      const db = r.result, tx = db.transaction('keys', action === 'get' ? 'readonly' : 'readwrite'), s = tx.objectStore('keys');
-      const q = action === 'get' ? s.get('device') : action === 'put' ? s.put(value, 'device') : s.delete('device');
-      tx.oncomplete = () => { db.close(); resolve(q.result); }; tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
-    };
-  });
-}
+const idb = (action, value) => Lib.idb('gesundheit-neu', 'keys', action, 'device', value);
 
 function start(data, demoMode) {
   Coach.reset();
@@ -401,26 +447,51 @@ async function logout() {
 }
 async function refresh() {
   const msg = $('#refreshMsg'); msg.textContent = 'Wird geladen …';
+  if (!navigator.onLine) { msg.textContent = 'Offline — Aktualisieren nicht möglich.'; syncNetBar(); return; }
   try { const e = await loadEnvelope(); const d = await decrypt(sessionKey, e); DATA = prepare(d); route(); $('#refreshMsg').textContent = 'Daten sind aktuell.'; }
   catch (err) { if (err.name === 'OperationError') { try { await idb('delete'); } catch {} showLock('Das Datenpaket wurde neu verschlüsselt. Bitte Passwort eingeben.'); } else msg.textContent = 'Laden nicht möglich. Bitte Verbindung prüfen.'; }
 }
+let unlockFails = 0, unlockUntil = 0;
 $('#unlockForm').addEventListener('submit', async ev => {
   ev.preventDefault();
-  const btn = $('#unlock'), msg = $('#lockMsg'); btn.disabled = true; msg.textContent = 'Wird entschlüsselt …';
+  const btn = $('#unlock'), msg = $('#lockMsg');
+  const wait = unlockUntil - Date.now();
+  if (wait > 0) { msg.textContent = `Bitte ${Math.ceil(wait / 1000)} s warten.`; return; }
+  btn.disabled = true; msg.textContent = 'Wird entschlüsselt …';
   try {
     if (!crypto.subtle) throw new Error('WebCrypto fehlt');
     const e = await loadEnvelope(), key = await deriveKey($('#password').value, e), d = await decrypt(key, e);
-    sessionKey = key;
+    sessionKey = key; unlockFails = 0; unlockUntil = 0;
     try { if ($('#remember').checked) await idb('put', { id: keyId(e), key }); else await idb('delete'); } catch {}
     msg.textContent = ''; $('#password').value = ''; start(d, false);
   } catch (err) {
-    msg.textContent = err.name === 'OperationError' ? 'Das Passwort stimmt nicht.' : 'Entsperren nicht möglich. Bitte Verbindung prüfen.';
+    if (err.name === 'OperationError') {
+      unlockFails += 1;
+      const delay = Math.min(30000, 1000 * (2 ** Math.min(unlockFails - 1, 4)));
+      unlockUntil = Date.now() + delay;
+      msg.textContent = unlockFails >= 2 ? `Das Passwort stimmt nicht. Nächster Versuch in ${Math.ceil(delay / 1000)} s.` : 'Das Passwort stimmt nicht.';
+    } else msg.textContent = 'Entsperren nicht möglich. Bitte Verbindung prüfen.';
   } finally { btn.disabled = false; }
 });
 $('#demoBtn').addEventListener('click', () => start(demo(), true));
 
+function syncNetBar() {
+  const bar = $('#netBar'); if (!bar) return;
+  if (!navigator.onLine) {
+    bar.hidden = false; bar.classList.add('warn');
+    bar.textContent = 'Offline — es werden ggf. zwischengespeicherte Daten gezeigt.';
+  } else if (bar.dataset.update === '1') {
+    bar.hidden = false; bar.classList.remove('warn');
+    bar.textContent = 'Update geladen. Tippen zum Aktualisieren.';
+    bar.onclick = () => location.reload();
+  } else { bar.hidden = true; bar.classList.remove('warn'); bar.onclick = null; bar.textContent = ''; }
+}
+
 async function boot() {
-  if (PREVIEW) { start(demo(), true); return; }
+  applyTheme();
+  window.addEventListener('online', syncNetBar);
+  window.addEventListener('offline', syncNetBar);
+  if (PREVIEW) { start(demo(), true); syncNetBar(); return; }
   // Aufräumen: gespeicherter PIN-Zugang der früheren App-Version wird nicht mehr gebraucht.
   // Aufräumen: die beendete Testversion unter /gesundheit-neu/ (gleiche Adresse, eigener Service Worker) abmelden.
   try { for (const r of await navigator.serviceWorker.getRegistrations()) if (new URL(r.scope).pathname.startsWith('/gesundheit-neu/')) await r.unregister(); } catch {}
@@ -429,7 +500,13 @@ async function boot() {
   if ('serviceWorker' in navigator && /^https:$|^http:$/.test(location.protocol)) {
     // Neue Version: sobald der neue Service Worker übernimmt, einmal neu laden, damit alle Dateien zusammenpassen.
     const hadController = !!navigator.serviceWorker.controller; let reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloading) {
+        const bar = $('#netBar');
+        if (bar && DATA) { bar.dataset.update = '1'; syncNetBar(); }
+        else { reloading = true; location.reload(); }
+      }
+    });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       // Auf dem iPhone startet die installierte App oft nicht neu, sondern wird nur wieder angezeigt: dann nach Updates sehen.
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
@@ -437,9 +514,10 @@ async function boot() {
   }
   try {
     const rec = await idb('get');
-    if (rec?.key) { const e = await loadEnvelope(); if (keyId(e) === rec.id) { const d = await decrypt(rec.key, e); sessionKey = rec.key; start(d, false); return; } await idb('delete'); }
+    if (rec?.key) { const e = await loadEnvelope(); if (keyId(e) === rec.id) { const d = await decrypt(rec.key, e); sessionKey = rec.key; start(d, false); syncNetBar(); return; } await idb('delete'); }
   } catch {}
   showLock();
+  syncNetBar();
 }
 
 /* ---------- Beispieldaten ---------- */
@@ -447,7 +525,7 @@ function demo() {
   let s = 7031980;
   const rnd = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const g = () => (rnd() + rnd() + rnd() + rnd() - 2) / 1.15;
-  const N = 400, today = iso(new Date()), days = [...Array(N)].map((_, i) => shift(today, i - N + 1));
+  const N = 120, today = iso(new Date()), days = [...Array(N)].map((_, i) => shift(today, i - N + 1));
   const mk = (id, name, category, unit, chart, source, f, skip = 0) => ({ id, name, category, unit, chart, points: days.map((date, i) => rnd() < skip ? null : { date, value: f(i, D(date).getDay()), source }).filter(Boolean) });
   const fit = i => i / N, wave = i => Math.sin(i / 23);
   const sleepV = days.map((_, i) => Math.max(4.6, 7.15 + g() * .75 + (D(days[i]).getDay() % 6 === 0 ? .5 : 0)));

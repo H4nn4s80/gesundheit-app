@@ -1,13 +1,17 @@
-/* Gesundheit 3.2: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
-   Skript und Styles tragen die Version im Namen (?v=), damit nie Teile verschiedener Versionen zusammen laufen. */
-const VERSION = '3.2';
+/* Gesundheit 3.3: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
+   Skript und Styles tragen die Version im Namen (?v=), damit nie Teile verschiedener Versionen zusammen laufen.
+   Versionspflege: APP_VERSION in app.js, VERSION hier, ?v= in index.html — immer alle drei gleich setzen. */
+const VERSION = '3.3';
 const CACHE = 'gesundheit-v' + VERSION.replace('.', '-');
-const ASSETS = ['app.css', 'coach.js', 'app.js'].map(f => f + '?v=' + VERSION);
-const FILES = ['index.html', ...ASSETS, 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'data.enc.json'];
+const ASSETS = ['lib.js', 'app.css', 'coach.js', 'app.js'].map(f => f + '?v=' + VERSION);
+const CRITICAL = ['index.html', ...ASSETS, 'data.enc.json'];
+const OPTIONAL = ['manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
+const FILES = [...CRITICAL, ...OPTIONAL];
 const root = new URL('./', self.location.href);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE);
-  await Promise.all(FILES.map(f => c.add(new Request(new URL(f, root), { cache: 'reload' })).catch(() => {})));
+  await Promise.all(CRITICAL.map(f => c.add(new Request(new URL(f, root), { cache: 'reload' }))));
+  await Promise.all(OPTIONAL.map(f => c.add(new Request(new URL(f, root), { cache: 'reload' })).catch(() => {})));
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', e => e.waitUntil((async () => {
