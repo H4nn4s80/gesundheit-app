@@ -1,11 +1,14 @@
 name: Daten-Export
 
 # Holt etwa alle 4 Stunden neue Werte von Garmin und Withings und aktualisiert das verschlüsselte Datenpaket.
-# GitHub lässt geplante Läufe oft ausfallen oder startet sie verspätet. Deshalb wird jede Stunde gestartet,
-# abgerufen wird aber nur, wenn der letzte Abruf (export/state/last_run.txt) mindestens 3 h 40 min her ist.
+# GitHub-schedule ist best-effort: Läufe können verspätet sein oder still entfallen (kein Fehler-Eintrag).
+# Deshalb mehrere gestaffelte Cron-Einträge außerhalb der vollen Stunde — erhöht die Chance, dass mindestens
+# einer startet. Abgerufen wird weiterhin nur, wenn last_run.txt mindestens 3 h 40 min her ist.
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '17 * * * *'
+    - cron: '37 * * * *'
+    - cron: '57 * * * *'
   workflow_dispatch:
     inputs:
       probelauf:
