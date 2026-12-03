@@ -1,6 +1,8 @@
 # Daten-Export
 
-Aktualisiert `data.enc.json` etwa alle 4 Stunden über GitHub Actions (stündlicher Start, Abruf nur wenn der letzte mindestens 3 h 40 min her ist; Zeitpunkt in `state/last_run.txt`) (`.github/workflows/daten-export.yml`).
+Aktualisiert `data.enc.json` etwa alle 4 Stunden über GitHub Actions (Cron um :19/:39/:59 UTC jede Stunde, Abruf nur wenn der letzte mindestens 3 h 40 min her ist; Zeitpunkt in `state/last_run.txt`) (`.github/workflows/daten-export.yml`).
+
+Wenn ein Bot die Workflow-Datei zuletzt geändert hat, können `schedule`-Läufe bei GitHub ausbleiben (kein Fehler-Eintrag). Dann die Datei erneut durch einen menschlichen Merge/Push anfassen oder den Workflow manuell starten.
 
 Ablauf eines Laufs (`update.py`):
 
