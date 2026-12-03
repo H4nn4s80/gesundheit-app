@@ -1,11 +1,11 @@
-/* Gesundheit 3.3: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
+/* Gesundheit 3.4: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
    Skript und Styles tragen die Version im Namen (?v=), damit nie Teile verschiedener Versionen zusammen laufen.
    Versionspflege: APP_VERSION in app.js, VERSION hier, ?v= in index.html — immer alle drei gleich setzen. */
-const VERSION = '3.3';
+const VERSION = '3.4';
 const CACHE = 'gesundheit-v' + VERSION.replace('.', '-');
 const ASSETS = ['lib.js', 'app.css', 'coach.js', 'app.js'].map(f => f + '?v=' + VERSION);
 const CRITICAL = ['index.html', ...ASSETS, 'data.enc.json'];
-const OPTIONAL = ['manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
+const OPTIONAL = ['manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-192-maskable.png', 'icon-512-maskable.png'];
 const FILES = [...CRITICAL, ...OPTIONAL];
 const root = new URL('./', self.location.href);
 self.addEventListener('install', e => e.waitUntil((async () => {
@@ -31,6 +31,16 @@ self.addEventListener('fetch', e => {
     if (ASSETS.includes(name)) {
       const hit = await cache.match(key);
       if (hit) return hit;
+    }
+    // Datenpaket: online immer Netzwerk zuerst (ohne kurzen Cache-Fallback), damit neue Export-Läufe ankommen.
+    if (name === 'data.enc.json') {
+      try {
+        const r = await fetch(key, { cache: 'no-store' });
+        if (r.ok) { await cache.put(key, r.clone()); return r; }
+      } catch {}
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      return new Response('Offline noch nicht verfügbar', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
     const net = fetch(key, { cache: 'no-store' }).then(async r => { if (r.ok) await cache.put(key, r.clone()); return r; });
     e.waitUntil(net.catch(() => {}));

@@ -4,11 +4,18 @@ name: Daten-Export
 # GitHub-schedule ist best-effort: Läufe können verspätet sein oder still entfallen (kein Fehler-Eintrag).
 # Deshalb mehrere gestaffelte Cron-Einträge außerhalb der vollen Stunde — erhöht die Chance, dass mindestens
 # einer startet. Abgerufen wird weiterhin nur, wenn last_run.txt mindestens 3 h 40 min her ist.
+#
+# Wichtig (GitHub-Sicherheit): Wenn ein GitHub App / Bot (z. B. Cursor Agent) die Workflow-Datei zuletzt
+# geändert hat, starten schedule-Läufe oft gar nicht mehr — ohne Fehler in der Actions-Liste.
+# Nach solchen Änderungen muss ein Mensch mit Schreibrechten den Workflow erneut anfassen
+# (PR selbst mergen oder Datei auf main speichern). Dann greift der Takt wieder.
 on:
   schedule:
-    - cron: '17 * * * *'
-    - cron: '37 * * * *'
-    - cron: '57 * * * *'
+    # Minuten leicht versetzt gegenüber dem letzten Bot-Push, damit ein menschlicher Merge
+    # den Schedule neu registriert.
+    - cron: '19 * * * *'
+    - cron: '39 * * * *'
+    - cron: '59 * * * *'
   workflow_dispatch:
     inputs:
       probelauf:
