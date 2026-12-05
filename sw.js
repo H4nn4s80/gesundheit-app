@@ -1,9 +1,10 @@
-/* Gesundheit 3.5: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
+/* Gesundheit 3.6: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
    Skript und Styles tragen die Version im Namen (?v=), damit nie Teile verschiedener Versionen zusammen laufen.
-   Versionspflege: APP_VERSION in app.js, VERSION hier, ?v= in index.html — immer alle drei gleich setzen. */
-const VERSION = '3.5';
+   Versionspflege: APP_VERSION in app.js, VERSION hier, ?v= in index.html — immer alle drei gleich setzen.
+   assessment.enc.json ist absichtlich nicht in CRITICAL: fehlt sie, soll die Installation trotzdem gelingen. */
+const VERSION = '3.6';
 const CACHE = 'gesundheit-v' + VERSION.replace('.', '-');
-const ASSETS = ['lib.js', 'app.css', 'coach.js', 'app.js'].map(f => f + '?v=' + VERSION);
+const ASSETS = ['lib.js', 'app.css', 'coach.js', 'assessment.js', 'app.js'].map(f => f + '?v=' + VERSION);
 const CRITICAL = ['index.html', ...ASSETS, 'data.enc.json'];
 const OPTIONAL = ['manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-192-maskable.png', 'icon-512-maskable.png'];
 const FILES = [...CRITICAL, ...OPTIONAL];
@@ -23,6 +24,22 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return;
   let name = url.pathname.slice(root.pathname.length) + url.search;
   if (req.mode === 'navigate') name = 'index.html';
+  // Beurteilung: Netzwerk zuerst, 404 nicht cachen. Die Datei darf fehlen, ohne die App zu stören.
+  if (name === 'assessment.enc.json') {
+    const key = new URL(name, root).href;
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const r = await fetch(key, { cache: 'no-store' });
+        if (r.ok) { await cache.put(key, r.clone()); return r; }
+        if (r.status === 404) { await cache.delete(key); return r; }
+      } catch {}
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      return new Response('Offline noch nicht verfügbar', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    })());
+    return;
+  }
   if (!FILES.includes(name)) return;
   const key = new URL(name, root).href;
   e.respondWith((async () => {

@@ -1,9 +1,11 @@
 'use strict';
 (() => {
 /* Versionspflege: APP_VERSION hier, VERSION in sw.js und ?v= in index.html immer gemeinsam erhöhen. */
-const APP_VERSION = '3.5';
+const APP_VERSION = '3.6';
 // Im Test-Repo direkt das laufend aktualisierte Datenpaket der bisherigen App lesen
 const DATA_URL = location.pathname.startsWith('/gesundheit-neu/') ? '/gesundheit-app/data.enc.json' : 'data.enc.json';
+// Eigene Datei, vom Daten-Export unberührt. Fehlt sie, bleibt der Rest der App nutzbar.
+const ASSESSMENT_URL = 'assessment.enc.json';
 const PREVIEW = !!window.GESUNDHEIT_PREVIEW;
 const Lib = window.GesundheitLib;
 
@@ -39,7 +41,7 @@ const valHTML = (v, u) => { const p = parts(v, u); return `<b>${p.v}${p.u ? `<sm
 const dur = min => { const t = Math.round(min || 0); return t < 60 ? `${t} min` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} h`; };
 
 /* ---------- Datenmodell ---------- */
-let DATA = null, TODAY = null, IS_DEMO = false, sessionKey = null;
+let DATA = null, TODAY = null, IS_DEMO = false, sessionKey = null, sessionBase = null, sessionKeyId = null;
 const CAT = { 'Körpermaße': 'teal', 'Aktivität': 'orange', 'Schlaf': 'indigo', 'Herz': 'red' };
 const HUE = { steps: 'green', distance: 'cyan', intensity: 'orange', energy: 'pink', vo2run: 'cyan', vo2row: 'blue', load: 'amber', chronic: 'orange', acwr: 'violet', sleep: 'indigo', score: 'violet', rest: 'red', hrv: 'blue', stress: 'amber', bbhigh: 'green', bblow: 'teal', bbcharged: 'green', ready: 'teal', weight: 'teal', fat: 'amber', muscle: 'blue', pwv: 'pink' };
 const cc = m => 'c-' + (HUE[m?.id] || CAT[m?.category] || 'blue');
@@ -347,10 +349,54 @@ ${IS_DEMO ? '' : '<button class="btn" id="refreshBtn">Neue Daten laden</button>'
 <p class="note">Gesundheit ${APP_VERSION}</p>`;
 }
 
+/* ---------- Befund: externe Coach-Beurteilung, nur Anzeige ---------- */
+const ASMT_MISSING = 'Noch keine Beurteilung. Sobald eine verschlüsselte Datei abgelegt ist, erscheint sie hier. Die übrigen Bereiche bleiben davon unberührt.';
+const ASMT_LOAD = 'Die Beurteilung lässt sich gerade nicht laden. Die übrigen Bereiche bleiben nutzbar.';
+const ASMT_FAIL = 'Die Beurteilung lässt sich gerade nicht lesen. Die übrigen Bereiche bleiben nutzbar.';
+const ASMT_FORMAT = 'Die Datei ließ sich öffnen, ihr Inhalt hat aber nicht das erwartete Format.';
+const ASMT_LOCKED = 'Die Beurteilung lässt sich mit dem gemerkten Zugang noch nicht öffnen. Einmal abmelden und mit dem Passwort entsperren genügt — danach bleibt sie zusammen mit den übrigen Daten lesbar.';
+let asmtGen = 0, asmt = { status: 'idle', report: null, note: '' };
+function resetAssessment() { asmtGen += 1; asmt = { status: 'idle', report: null, note: '' }; }
+function routeIfBefund() {
+  if (tab === 'befund' && (location.hash.slice(1) || 'heute') === 'befund') route();
+}
+async function loadAssessment(gen) {
+  try {
+    const r = await fetch(ASSESSMENT_URL, { cache: 'no-store' });
+    if (gen !== asmtGen) return;
+    if (r.status === 404) { asmt = { status: 'missing', report: null, note: ASMT_MISSING }; routeIfBefund(); return; }
+    if (!r.ok) { asmt = { status: 'fail', report: null, note: ASMT_LOAD }; routeIfBefund(); return; }
+    const e = await r.json();
+    if (gen !== asmtGen) return;
+    if (!validEnvelope(e)) { asmt = { status: 'bad', report: null, note: ASMT_FORMAT }; routeIfBefund(); return; }
+    const key = await assessmentKey(e);
+    if (!key) { asmt = { status: 'locked', report: null, note: ASMT_LOCKED }; routeIfBefund(); return; }
+    const raw = await decryptBytes(key, e, AAD_ASSESSMENT);
+    if (gen !== asmtGen) return;
+    const report = Assessment.normalize(raw);
+    asmt = report ? { status: 'ready', report, note: '' } : { status: 'bad', report: null, note: ASMT_FORMAT };
+  } catch {
+    if (gen !== asmtGen) return;
+    asmt = { status: 'fail', report: null, note: ASMT_FAIL };
+  }
+  routeIfBefund();
+}
+function viewBefund() {
+  if (IS_DEMO) {
+    const report = Assessment.normalize(Assessment.example());
+    return report ? Assessment.render(report, { demo: true }) : Assessment.quiet(ASMT_FORMAT);
+  }
+  if (asmt.status === 'idle') { const gen = asmtGen; asmt.status = 'loading'; loadAssessment(gen); }
+  if (asmt.status === 'ready' && asmt.report) return Assessment.render(asmt.report);
+  if (asmt.status === 'loading') return Assessment.pending();
+  return Assessment.quiet(asmt.note || ASMT_FAIL);
+}
+
 /* ---------- Navigation ---------- */
 const Coach = window.GesundheitCoach;
 Coach.init({ data: () => DATA, today: () => TODAY, demo: () => IS_DEMO, wrapKey: () => sessionKey, goals: () => ({ steps: goalFor('steps'), sleep: goalFor('sleep'), intensityWeek: goalNum('goal-intensityWeek', GOAL_DEFAULT.intensityWeek) }) });
-const TABS = { heute: viewHeute, trends: viewTrends, aktivitaeten: viewActs, koerper: viewBody, coach: Coach.view, mehr: viewMehr };
+const Assessment = window.GesundheitAssessment;
+const TABS = { heute: viewHeute, trends: viewTrends, aktivitaeten: viewActs, koerper: viewBody, coach: Coach.view, befund: viewBefund, mehr: viewMehr };
 let tab = 'heute'; const scrollPos = {};
 function applyTheme() {
   const t = store.get('theme', 'system');
@@ -410,34 +456,56 @@ window.addEventListener('hashchange', route);
 /* ---------- Verschlüsselung (Format gesundheit-v1) ---------- */
 const unb64 = s => Lib.unb64(s);
 const keyId = e => `${e.salt}:${e.iterations}`;
+const AAD_DATA = 'gesundheit-v1';
+const AAD_ASSESSMENT = 'gesundheit-assessment-v1';
+// sessionKey ist der AES-Schlüssel von data.enc.json (Salt des Datenpakets) und wickelt die Coach-API-Schlüssel.
+// sessionBase ist der nicht exportierbare PBKDF2-Basisschlüssel. Die Beurteilung hat ein eigenes Salt;
+// daraus wird nach dem Entsperren abgeleitet, ohne das Passwort ein zweites Mal zu fragen — auch wenn
+// ein neuer Export das Salt von data.enc.json wechselt (dann wird ohnehin einmal neu entsperrt).
+function validEnvelope(e) {
+  return !!e && e.format === 'gesundheit-v1' && e.algorithm === 'AES-GCM-256' && e.kdf === 'PBKDF2-SHA256' && Number.isInteger(e.iterations) && e.iterations >= 600000 && e.iterations <= 5000000 && typeof e.salt === 'string' && typeof e.iv === 'string' && typeof e.ciphertext === 'string';
+}
 async function loadEnvelope() {
   const r = await fetch(DATA_URL, { cache: 'no-store' }); if (!r.ok) throw new Error('Datenpaket nicht verfügbar');
   const e = await r.json();
-  if (e.format !== 'gesundheit-v1' || e.algorithm !== 'AES-GCM-256' || e.kdf !== 'PBKDF2-SHA256' || !Number.isInteger(e.iterations) || e.iterations < 600000 || e.iterations > 5000000) throw new Error('Ungültiges Datenpaket');
+  if (!validEnvelope(e)) throw new Error('Ungültiges Datenpaket');
   return e;
 }
-async function deriveKey(password, e) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  // encrypt: Coach-API-Schlüssel at-rest wrappen; decrypt: data.enc.json öffnen
+async function importBase(password) {
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+}
+async function deriveFromBase(base, e) {
+  // encrypt: Coach-API-Schlüssel at-rest wrappen; decrypt: Umschläge öffnen
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(e.salt), iterations: e.iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
+async function decryptBytes(key, e, aad) {
+  const bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: new TextEncoder().encode(aad), tagLength: 128 }, key, unb64(e.ciphertext)));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
 async function decrypt(key, e) {
-  const bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: new TextEncoder().encode('gesundheit-v1'), tagLength: 128 }, key, unb64(e.ciphertext)));
-  const d = JSON.parse(new TextDecoder().decode(bytes));
+  const d = await decryptBytes(key, e, AAD_DATA);
   if (!Array.isArray(d.metrics) || !Array.isArray(d.activities)) throw new Error('Datenformat nicht unterstützt');
   return d;
+}
+async function assessmentKey(e) {
+  if (sessionBase) return deriveFromBase(sessionBase, e);
+  // Älterer gemerkter Zugang ohne Basisschlüssel: nur wenn Salt und Runden zum Datenpaket passen.
+  if (sessionKey && sessionKeyId && keyId(e) === sessionKeyId) return sessionKey;
+  return null;
 }
 // Gemerkter Zugang: der Schlüssel liegt nicht exportierbar in IndexedDB, das Passwort wird nie gespeichert.
 const idb = (action, value) => Lib.idb('gesundheit-neu', 'keys', action, 'device', value);
 
 function start(data, demoMode) {
   Coach.reset();
+  resetAssessment();
   DATA = prepare(data); IS_DEMO = !!demoMode;
   $('#lock').hidden = true; $('#app').hidden = false; $('#demoBar').hidden = !IS_DEMO;
   route();
 }
 function showLock(msg = '') {
-  DATA = null; sessionKey = null; $('#app').hidden = true; $('#view').innerHTML = ''; $('#lock').hidden = false; $('#lockMsg').textContent = msg; $('#password').value = '';
+  resetAssessment();
+  DATA = null; sessionKey = null; sessionBase = null; sessionKeyId = null; $('#app').hidden = true; $('#view').innerHTML = ''; $('#lock').hidden = false; $('#lockMsg').textContent = msg; $('#password').value = '';
 }
 async function logout() {
   await Coach.forget();
@@ -448,7 +516,7 @@ async function logout() {
 async function refresh() {
   const msg = $('#refreshMsg'); msg.textContent = 'Wird geladen …';
   if (!navigator.onLine) { msg.textContent = 'Offline — Aktualisieren nicht möglich.'; syncNetBar(); return; }
-  try { const e = await loadEnvelope(); const d = await decrypt(sessionKey, e); DATA = prepare(d); route(); $('#refreshMsg').textContent = 'Daten sind aktuell.'; }
+  try { const e = await loadEnvelope(); const d = await decrypt(sessionKey, e); DATA = prepare(d); resetAssessment(); route(); $('#refreshMsg').textContent = 'Daten sind aktuell.'; }
   catch (err) { if (err.name === 'OperationError') { try { await idb('delete'); } catch {} showLock('Das Datenpaket wurde neu verschlüsselt. Bitte Passwort eingeben.'); } else msg.textContent = 'Laden nicht möglich. Bitte Verbindung prüfen.'; }
 }
 let unlockFails = 0, unlockUntil = 0;
@@ -460,9 +528,14 @@ $('#unlockForm').addEventListener('submit', async ev => {
   btn.disabled = true; msg.textContent = 'Wird entschlüsselt …';
   try {
     if (!crypto.subtle) throw new Error('WebCrypto fehlt');
-    const e = await loadEnvelope(), key = await deriveKey($('#password').value, e), d = await decrypt(key, e);
-    sessionKey = key; unlockFails = 0; unlockUntil = 0;
-    try { if ($('#remember').checked) await idb('put', { id: keyId(e), key }); else await idb('delete'); } catch {}
+    const e = await loadEnvelope(), base = await importBase($('#password').value), key = await deriveFromBase(base, e), d = await decrypt(key, e);
+    sessionKey = key; sessionBase = base; sessionKeyId = keyId(e); unlockFails = 0; unlockUntil = 0;
+    try {
+      if ($('#remember').checked) {
+        try { await idb('put', { id: sessionKeyId, key, base }); }
+        catch { await idb('put', { id: sessionKeyId, key }); }
+      } else await idb('delete');
+    } catch {}
     msg.textContent = ''; $('#password').value = ''; start(d, false);
   } catch (err) {
     if (err.name === 'OperationError') {
@@ -514,7 +587,7 @@ async function boot() {
   }
   try {
     const rec = await idb('get');
-    if (rec?.key) { const e = await loadEnvelope(); if (keyId(e) === rec.id) { const d = await decrypt(rec.key, e); sessionKey = rec.key; start(d, false); syncNetBar(); return; } await idb('delete'); }
+    if (rec?.key) { const e = await loadEnvelope(); if (keyId(e) === rec.id) { const d = await decrypt(rec.key, e); sessionKey = rec.key; sessionBase = rec.base || null; sessionKeyId = rec.id; start(d, false); syncNetBar(); return; } await idb('delete'); }
   } catch {}
   showLock();
   syncNetBar();
