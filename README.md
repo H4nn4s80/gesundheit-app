@@ -2,14 +2,15 @@
 
 Private Gesundheits-Web-App (Daten verschlüsselt).
 
-- App: `index.html`, `lib.js`, `app.css`, `app.js`, `coach.js`, `sw.js`
+- App: `index.html`, `lib.js`, `app.css`, `app.js`, `coach.js`, `assessment.js`, `sw.js`
 - Daten: `data.enc.json`, alle 4 Stunden aktualisiert durch den Export in `export/`
+- Befund: optionale Coach-Beurteilung in `assessment.enc.json` (verschlüsselt, Schema in `docs/assessment.md`). Der Export fasst diese Datei nicht an.
 - Icons: `apple-touch-icon.png` (iPhone-Homescreen), `icon-192.png` / `icon-512.png`
 - Live: https://h4nn4s80.github.io/gesundheit-app/
 
 ## Version erhöhen
 
-Bei Änderungen an `app.js`, `app.css`, `coach.js` oder `lib.js` die Versionsnummer **an allen drei Stellen gleich** setzen:
+Bei Änderungen an `app.js`, `app.css`, `coach.js`, `assessment.js` oder `lib.js` die Versionsnummer **an allen drei Stellen gleich** setzen:
 
 1. `APP_VERSION` in `app.js`
 2. `VERSION` in `sw.js`

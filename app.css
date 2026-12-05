@@ -234,7 +234,63 @@ a { color: inherit; text-decoration: none; }
   .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
   @keyframes dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 }
-@media (max-width: 350px) { .tabs a { font-size: 9px; } .tabs svg { width: 22px; height: 22px; } }
+@media (max-width: 420px) { .tabs a { font-size: 9.5px; gap: 2px; } .tabs svg { width: 22px; height: 22px; } }
+
+/* Beurteilung (externer Coach, nur Anzeige) */
+.verdict { display: flex; flex-direction: column; gap: 10px; }
+.verdict h2 { font-size: 28px; letter-spacing: -.02em; }
+.verdict .when { font-size: 14px; color: var(--muted); }
+.ampel { display: flex; gap: 8px; align-items: center; }
+.lamp { width: 16px; height: 16px; border-radius: 50%; background: var(--track); box-shadow: inset 0 0 0 1px var(--line); flex: none; }
+.lamp.good { background: color-mix(in srgb, var(--green) 42%, var(--track)); }
+.lamp.mid { background: color-mix(in srgb, var(--amber) 48%, var(--track)); }
+.lamp.bad { background: color-mix(in srgb, var(--red) 42%, var(--track)); }
+.lamp.good.on { background: var(--green); box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 22%, transparent); }
+.lamp.mid.on { background: var(--amber); box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 28%, transparent); }
+.lamp.bad.on { background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 22%, transparent); }
+.sheet { padding: 6px 0 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.sheet table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.sheet th, .sheet td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sheet th { white-space: nowrap; }
+.sheet td { overflow-wrap: break-word; hyphens: auto; }
+@media (max-width: 520px) {
+  .sheet table { font-size: 13px; }
+  .sheet th, .sheet td { padding: 9px 6px; }
+}
+@media (max-width: 380px) {
+  .sheet table { font-size: 12.5px; }
+  .sheet th, .sheet td { padding: 8px 4px; }
+  .sheet td:first-child { overflow-wrap: anywhere; }
+}
+.sheet th { font-size: 12px; font-weight: 680; color: var(--muted); letter-spacing: .02em; }
+.sheet td { font-variant-numeric: tabular-nums; }
+.sheet tr:last-child td { border-bottom: 0; }
+.sheet td:first-child { font-weight: 650; }
+.sheet tr.tone-good td:last-child { color: var(--good); font-weight: 700; }
+.sheet tr.tone-mid td:last-child { color: color-mix(in srgb, var(--amber) 82%, var(--fg)); font-weight: 700; }
+.sheet tr.tone-bad td:last-child { color: var(--bad); font-weight: 700; }
+.sheetNote { padding: 4px 12px 10px; }
+.hints { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 18px; }
+.hints li { padding-left: 2px; }
+.seriesCard { display: flex; flex-direction: column; gap: 4px; }
+.seriesCard + .seriesCard { margin-top: 10px; }
+.seriesHead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.seriesHead span { font-weight: 680; min-width: 0; }
+.seriesHead b { font: 680 22px var(--num); font-variant-numeric: tabular-nums; }
+.seriesHead b small { font: 500 12px var(--font); color: var(--muted); margin-left: 3px; }
+.priors { padding: 2px 18px 4px; }
+.prior { border-bottom: 1px solid var(--line); }
+.prior:last-child { border-bottom: 0; }
+.prior summary, .prior.static { min-height: 64px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.prior.static { cursor: default; }
+.prior summary { list-style: none; }
+.prior summary::-webkit-details-marker { display: none; }
+.prior summary .main, .prior.static .main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.prior .name { font-weight: 650; }
+.prior .meta { font-size: 13px; color: var(--muted); }
+.prior[open] summary .name { color: var(--accent); }
+.priorBody { display: flex; flex-direction: column; gap: 16px; padding: 0 0 14px; }
+.priorText { line-height: 1.45; }
 .bubble.ai .by { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-bottom: -4px; }
 .modelPick { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted); }
 .modelPick select { min-width: 0; max-width: 65%; min-height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--glass); color: var(--fg); padding: 6px 10px; font: inherit; }
