@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 /* Versionspflege: APP_VERSION hier, VERSION in sw.js und ?v= in index.html immer gemeinsam erhöhen. */
-const APP_VERSION = '3.6';
+const APP_VERSION = '3.8';
 // Im Test-Repo direkt das laufend aktualisierte Datenpaket der bisherigen App lesen
 const DATA_URL = location.pathname.startsWith('/gesundheit-neu/') ? '/gesundheit-app/data.enc.json' : 'data.enc.json';
 // Eigene Datei, vom Daten-Export unberührt. Fehlt sie, bleibt der Rest der App nutzbar.
@@ -417,22 +417,22 @@ function route() {
   }
   view.innerHTML = html;
   for (const a of document.querySelectorAll('.tabs a')) a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-  window.scrollTo(0, isDetail ? 0 : (scrollPos[tab] || 0));
+  Lib.scrollToPos(isDetail ? 0 : (scrollPos[tab] || 0));
   if (tab === 'coach' && !isDetail) Coach.mount();
   const reset = m => () => { const p = last(m); if (p && $('#selVal')) { $('#selVal').innerHTML = bigHTML(p.value, m.unit); $('#selDate').textContent = selLabel(p.date); } };
   const pick = m => (p, wk) => { $('#selVal').innerHTML = bigHTML(p.value, m.unit); $('#selDate').textContent = selLabel(p.date, wk); };
   if (mm && isDetail) { const m = DATA.metrics[+mm[1]]; bindScrub(m, pick(m), reset(m)); }
   if (tab === 'koerper' && !isDetail) { const m = M('weight') && last(M('weight')) ? M('weight') : DATA.metrics.find(x => x.category === 'Körpermaße' && last(x)); if (m) bindScrub(m, pick(m), reset(m)); }
 }
-function go(h) { if (!/^[ma]-/.test(location.hash.slice(1))) scrollPos[tab] = window.scrollY; location.hash = h; }
+function go(h) { if (!/^[ma]-/.test(location.hash.slice(1))) scrollPos[tab] = Lib.scrollTop(); location.hash = h; }
 document.addEventListener('click', ev => {
   const t = ev.target.closest('[data-go],[data-back],[data-range],[data-more],.tabs a,#logoutBtn,#refreshBtn');
   if (!t) return;
-  if (t.matches('.tabs a')) { if (t.dataset.tab === tab && location.hash.slice(1) === tab) window.scrollTo({ top: 0, behavior: 'smooth' }); else if (!/^[ma]-/.test(location.hash.slice(1))) scrollPos[tab] = window.scrollY; if (t.dataset.tab !== tab) scrollPos[t.dataset.tab] = 0; return; }
+  if (t.matches('.tabs a')) { if (t.dataset.tab === tab && location.hash.slice(1) === tab) Lib.scrollToPos(0, 'smooth'); else if (!/^[ma]-/.test(location.hash.slice(1))) scrollPos[tab] = Lib.scrollTop(); if (t.dataset.tab !== tab) scrollPos[t.dataset.tab] = 0; return; }
   if (t.dataset.go) go(t.dataset.go);
   else if ('back' in t.dataset) location.hash = tab;
-  else if (t.dataset.range != null) { range = +t.dataset.range; const y = window.scrollY; route(); window.scrollTo(0, y); }
-  else if ('more' in t.dataset) { actShown += 60; const y = window.scrollY; route(); window.scrollTo(0, y); }
+  else if (t.dataset.range != null) { range = +t.dataset.range; const y = Lib.scrollTop(); route(); Lib.scrollToPos(y); }
+  else if ('more' in t.dataset) { actShown += 60; const y = Lib.scrollTop(); route(); Lib.scrollToPos(y); }
   else if (t.id === 'logoutBtn') logout();
   else if (t.id === 'refreshBtn') refresh();
 });
@@ -496,15 +496,54 @@ async function assessmentKey(e) {
 // Gemerkter Zugang: der Schlüssel liegt nicht exportierbar in IndexedDB, das Passwort wird nie gespeichert.
 const idb = (action, value) => Lib.idb('gesundheit-neu', 'keys', action, 'device', value);
 
+let kbToken = '';
+function syncKeyboard() {
+  const vv = window.visualViewport, body = document.body;
+  const clear = () => { kbToken = ''; body.style.top = ''; body.style.height = ''; body.style.bottom = ''; };
+  if (!vv || !body.classList.contains('app-open')) { clear(); return; }
+  const keyboard = window.innerHeight - vv.height > 150;
+  const next = keyboard ? Math.round(Math.max(0, vv.offsetTop)) + '|' + Math.round(vv.height) : '';
+  if (next === kbToken) return;
+  kbToken = next;
+  if (!keyboard) { body.style.top = ''; body.style.height = ''; body.style.bottom = ''; return; }
+  body.style.top = Math.max(0, vv.offsetTop) + 'px';
+  body.style.height = vv.height + 'px';
+  body.style.bottom = 'auto';
+}
+function setShell(on) {
+  document.body.classList.toggle('app-open', on);
+  syncKeyboard();
+}
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', syncKeyboard);
+  visualViewport.addEventListener('scroll', syncKeyboard);
+}
+window.addEventListener('orientationchange', syncKeyboard);
+document.addEventListener('focusin', ev => {
+  if (ev.target.id !== 'coachInput') return;
+  const reveal = () => {
+    const pane = document.getElementById('pane'), dock = document.querySelector('.tabDock');
+    if (!pane || !dock) return;
+    const r = ev.target.getBoundingClientRect(), limit = dock.getBoundingClientRect().top - 8, paneTop = pane.getBoundingClientRect().top + 8;
+    if (r.bottom > limit) pane.scrollTop += r.bottom - limit;
+    const top = ev.target.getBoundingClientRect().top;
+    if (top < paneTop) pane.scrollTop -= paneTop - top;
+  };
+  requestAnimationFrame(reveal);
+  setTimeout(reveal, 320);
+});
+
 function start(data, demoMode) {
   Coach.reset();
   resetAssessment();
   DATA = prepare(data); IS_DEMO = !!demoMode;
   $('#lock').hidden = true; $('#app').hidden = false; $('#demoBar').hidden = !IS_DEMO;
+  setShell(true);
   route();
 }
 function showLock(msg = '') {
   resetAssessment();
+  setShell(false);
   DATA = null; sessionKey = null; sessionBase = null; sessionKeyId = null; $('#app').hidden = true; $('#view').innerHTML = ''; $('#lock').hidden = false; $('#lockMsg').textContent = msg; $('#password').value = '';
 }
 async function logout() {
