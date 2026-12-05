@@ -24,7 +24,7 @@ window.GesundheitAssessment = (() => {
     if (typeof c === 'number' && Number.isFinite(c)) return new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(c);
     return clip(c, 240);
   };
-  const dayDiff = (a, b) => Math.round((Lib().D(a) - Lib().D(b)) / 864e5);
+  const dayDiff = (a, b) => Lib().dayDiff(a, b);
   const shortDate = s => Lib().D(s).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
 
   function when(iso) {
@@ -34,16 +34,7 @@ window.GesundheitAssessment = (() => {
     const hasTime = /T\d{2}:\d{2}/.test(iso);
     return d.toLocaleString('de-DE', hasTime ? { dateStyle: 'full', timeStyle: 'short' } : { dateStyle: 'full' });
   }
-  function parts(v, unit) {
-    if (!Number.isFinite(v)) return { v: '–', u: '' };
-    if (unit === 'h') {
-      const t = Math.round(Math.abs(v) * 60);
-      return t < 60 ? { v: String(t), u: 'min' } : { v: `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, u: 'h' };
-    }
-    const whole = new Set(['bpm', 'ms', 'min', 'Punkte', 'Schritte', 'kcal']);
-    const digits = whole.has(unit) ? 0 : Math.abs(v) >= 100 ? 0 : 2;
-    return { v: new Intl.NumberFormat('de-DE', { maximumFractionDigits: digits }).format(v).replace('-', '−'), u: unit || '' };
-  }
+  const parts = (v, unit) => Lib().parts(v, unit);
   const valHTML = (v, unit) => { const p = parts(v, unit); return `<b>${esc(p.v)}${p.u ? `<small>${esc(p.u)}</small>` : ''}</b>`; };
 
   function columnsOf(raw) {

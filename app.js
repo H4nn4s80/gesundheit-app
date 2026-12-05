@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 /* Versionspflege: APP_VERSION hier, VERSION in sw.js und ?v= in index.html immer gemeinsam erhöhen. */
-const APP_VERSION = '3.9';
+const APP_VERSION = '3.10';
 // Im Test-Repo direkt das laufend aktualisierte Datenpaket der bisherigen App lesen
 const DATA_URL = location.pathname.startsWith('/gesundheit-neu/') ? '/gesundheit-app/data.enc.json' : 'data.enc.json';
 // Eigene Datei, vom Daten-Export unberührt. Fehlt sie, bleibt der Rest der App nutzbar.
@@ -20,22 +20,13 @@ const store = {
 const D = s => Lib.D(s);
 const iso = d => Lib.iso(d);
 const shift = (s, n) => Lib.shift(s, n);
-const dayDiff = (a, b) => Math.round((D(a) - D(b)) / 864e5);
+const dayDiff = Lib.dayDiff;
 const fmtDate = (s, o) => D(s).toLocaleDateString('de-DE', o);
 const rel = s => { const n = dayDiff(TODAY, s); return n <= 0 ? 'heute' : n === 1 ? 'gestern' : n < 7 ? `vor ${n} Tagen` : fmtDate(s, { day: 'numeric', month: 'short' }); };
 const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
 
-const DIGITS = { 'Schritte': 0, 'bpm': 0, 'Punkte': 0, 'ms': 0, 'Etagen': 0, 'Jahre': 0, 'min': 0, 'kcal': 0, 'Atemzüge/min': 0, 'kg': 1, 'km': 1, '%': 1, 'Index': 1, 'ml/kg/min': 1, 'm/s': 2, 'Verhältnis': 2 };
-const nf = (v, min, max) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: min, maximumFractionDigits: max }).format(v).replace('-', '−');
-function parts(v, unit) {
-  if (!Number.isFinite(v)) return { v: '–', u: '' };
-  if (unit === 'h') {
-    const t = Math.round(Math.abs(v) * 60);
-    return t < 60 ? { v: String(t), u: 'min' } : { v: `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, u: 'h' };
-  }
-  const p = DIGITS[unit];
-  return { v: nf(v, p ?? 0, p ?? 2), u: unit || '' };
-}
+const nf = Lib.nf;
+const parts = Lib.parts;
 const fmt = (v, u) => { const p = parts(v, u); return p.u ? `${p.v} ${p.u}` : p.v; };
 const valHTML = (v, u) => { const p = parts(v, u); return `<b>${p.v}${p.u ? `<small>${esc(p.u)}</small>` : ''}</b>`; };
 const dur = min => { const t = Math.round(min || 0); return t < 60 ? `${t} min` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} h`; };
