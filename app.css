@@ -63,24 +63,25 @@ a { color: inherit; text-decoration: none; }
 [class*="c-"] { --c2: color-mix(in srgb, var(--c) 52%, #fff); }
 .tint { color: color-mix(in srgb, var(--c) 72%, var(--fg)); }
 
-/* Glas — etwas leichteres Blur; bei reduzierter Transparenz solide Flächen */
-.card, .list, .lock, .tabs, .seg, .demoBar, .netBar {
+/* Glas — etwas leichteres Blur; bei reduzierter Transparenz solide Flächen.
+   .tabs und .composer stehen hier nicht: ihr Blur liegt auf ::before, sonst zieht iOS die Leiste beim Scrollen mit. */
+.card, .list, .lock, .seg, .demoBar, .netBar {
   background: var(--glass);
   -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
   border: 1px solid var(--edge);
   box-shadow: var(--shadow), inset 0 1px 0 var(--edge);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .card, .list, .lock, .tabs, .seg, .demoBar, .netBar, .chip, .bubble.ai, .composer {
+  .card, .list, .lock, .seg, .demoBar, .netBar, .chip, .bubble.ai, .tabs::before, .composer::before {
     -webkit-backdrop-filter: none; backdrop-filter: none;
     background: color-mix(in srgb, var(--bg) 92%, var(--fg));
   }
   :root:not([data-theme="light"]) .card,
   :root:not([data-theme="light"]) .list,
-  :root:not([data-theme="light"]) .tabs,
+  :root:not([data-theme="light"]) .tabs::before,
   :root[data-theme="dark"] .card,
   :root[data-theme="dark"] .list,
-  :root[data-theme="dark"] .tabs {
+  :root[data-theme="dark"] .tabs::before {
     background: #141824;
   }
 }
@@ -101,8 +102,12 @@ a { color: inherit; text-decoration: none; }
 .msg { min-height: 22px; font-size: 14px; color: var(--bad); }
 .link { color: var(--accent); min-height: 44px; align-self: flex-start; font-weight: 600; }
 
-/* Gerüst */
-.wrap { max-width: 640px; margin: 0 auto; padding-block: 18px 110px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 26px; }
+/* Gerüst: die Seite selbst scrollt nicht. Nur .pane läuft, die Leiste bleibt am unteren Rand des Shells. */
+html:has(body.app-open) { height: 100%; overflow: hidden; padding-top: 0; padding-bottom: 0; }
+body.app-open { position: fixed; inset: 0; height: auto; overflow: hidden; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
+body.app-open #app { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; position: relative; }
+.pane { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+.wrap { max-width: 640px; margin: 0 auto; padding-block: 18px calc(110px + env(safe-area-inset-bottom, 0px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 26px; }
 .demoBar { width: max-content; max-width: calc(100% - 32px); margin: 10px auto 0; border-radius: 99px; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; padding: 6px 14px; color: var(--muted); }
 .head { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; }
 .eyebrow { font-size: 13px; font-weight: 650; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; }
@@ -112,7 +117,10 @@ a { color: inherit; text-decoration: none; }
 .card { border-radius: 28px; padding: 18px; }
 .empty { color: var(--muted); font-size: 15px; padding: 8px 0; }
 
-.tabs { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); width: min(calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)), 500px); bottom: max(10px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 0; padding: 5px; border-radius: 34px; background: var(--bar); -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7); }
+/* Am Shell verankert, nicht am Dokument. Kein transform/filter/backdrop-filter: damit koppelt iOS eine fixed-Leiste an den Scroll. */
+.tabDock { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; pointer-events: none; padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+.tabs { pointer-events: auto; position: relative; isolation: isolate; width: min(100%, 500px); display: flex; gap: 0; padding: 5px; border-radius: 34px; background: transparent; border: 1px solid var(--edge); box-shadow: var(--shadow), inset 0 1px 0 var(--edge); }
+.tabs::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: var(--bar); box-shadow: inset 0 1px 0 var(--edge); -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7); }
 .tabs a { flex: 1; min-width: 0; min-height: 54px; border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; letter-spacing: -.01em; font-weight: 650; color: var(--muted); }
 .netBar { width: max-content; max-width: calc(100% - 32px); margin: 10px auto 0; border-radius: 99px; font-size: 12.5px; font-weight: 650; padding: 8px 14px; color: var(--fg); text-align: center; }
 .netBar.warn { color: var(--bad); }
@@ -220,7 +228,8 @@ a { color: inherit; text-decoration: none; }
 .bubble.ai code { font-family: ui-monospace, Menlo, monospace; font-size: .92em; background: var(--track); padding: 1px 5px; border-radius: 6px; }
 .dots { display: inline-flex; gap: 5px; padding: 6px 2px; }
 .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .35; }
-.composer { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 26px; background: var(--bar); border: 1px solid var(--edge); box-shadow: var(--shadow), inset 0 1px 0 var(--edge); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); }
+.composer { position: relative; isolation: isolate; display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 26px; background: transparent; border: 1px solid var(--edge); box-shadow: var(--shadow), inset 0 1px 0 var(--edge); }
+.composer::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: var(--bar); box-shadow: inset 0 1px 0 var(--edge); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); }
 .composer textarea { flex: 1; min-width: 0; border: 0; background: none; resize: none; font: inherit; color: inherit; padding: 9px 0; max-height: 140px; outline: none; }
 .composer textarea::placeholder { color: var(--muted); }
 .composer:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }

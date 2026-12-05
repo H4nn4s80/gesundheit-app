@@ -32,5 +32,34 @@ window.GesundheitLib = (() => {
     return new TextDecoder().decode(bytes);
   }
 
-  return { esc, D, iso, shift, unb64, idb, sealSecret, openSecret };
+  function pageScroller() {
+    const pane = document.getElementById('pane');
+    return document.body.classList.contains('app-open') && pane ? pane : null;
+  }
+  function scrollTop() {
+    const pane = pageScroller();
+    return pane ? pane.scrollTop : window.scrollY;
+  }
+  function scrollToPos(y, behavior) {
+    const pane = pageScroller();
+    if (pane) {
+      if (behavior) pane.scrollTo({ top: y, behavior });
+      else pane.scrollTop = y;
+      return;
+    }
+    if (behavior) window.scrollTo({ top: y, behavior });
+    else window.scrollTo(0, y);
+  }
+  function nearPageEnd(slack = 160) {
+    const pane = pageScroller();
+    if (pane) return pane.scrollTop + pane.clientHeight >= pane.scrollHeight - slack;
+    return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - slack;
+  }
+  function scrollToEnd() {
+    const pane = pageScroller();
+    if (pane) { pane.scrollTop = pane.scrollHeight; return; }
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  }
+
+  return { esc, D, iso, shift, unb64, idb, sealSecret, openSecret, scrollTop, scrollToPos, nearPageEnd, scrollToEnd };
 })();

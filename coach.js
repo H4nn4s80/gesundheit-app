@@ -378,9 +378,9 @@ function paintLive() {
     raf = 0;
     const el = $('#coachLive');
     if (!el || st.live === null) return;
-    const near = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+    const near = Lib().nearPageEnd(160);
     el.innerHTML = st.live ? md(st.live) : '<span class="dots" aria-label="Der Coach denkt nach"><i></i><i></i><i></i></span>';
-    if (near) window.scrollTo(0, document.documentElement.scrollHeight);
+    if (near) Lib().scrollToEnd();
   });
 }
 function paint(full) {
@@ -426,7 +426,7 @@ async function ensureModels() {
   } catch { if (!st.openaiModels && st.openaiModel) st.openaiModels = [st.openaiModel]; }
   paint(true);
 }
-async function mount() { await load(); paint(true); if (!st.view.length && st.live === null) window.scrollTo(0, 0); ensureModels(); }
+async function mount() { await load(); paint(true); if (!st.view.length && st.live === null) Lib().scrollToPos(0); ensureModels(); }
 
 document.addEventListener('submit', async ev => {
   if (ev.target.id === 'coachForm') { ev.preventDefault(); const q = $('#coachInput').value; if (q.trim()) ask(q); }
@@ -463,7 +463,7 @@ document.addEventListener('click', async ev => {
   if (t.id !== 'coachDelAll') st.confirmAll = false;
   if (!t.dataset.coachDel) st.confirmDel = null;
   if (t.dataset.coachQ) ask(t.dataset.coachQ);
-  else if (t.id === 'coachHist' && !st.busy) { st.screen = 'history'; paint(true); window.scrollTo(0, 0); }
+  else if (t.id === 'coachHist' && !st.busy) { st.screen = 'history'; paint(true); Lib().scrollToPos(0); }
   else if (t.id === 'coachBack') { st.screen = 'chat'; paint(true); }
   else if (t.dataset.coachOpen) { openChat(t.dataset.coachOpen); paint(true); }
   else if (t.dataset.coachDel) {

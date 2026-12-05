@@ -1,8 +1,8 @@
-/* Gesundheit 3.6: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
+/* Gesundheit 3.7: App-Dateien und das verschlüsselte Datenpaket offline verfügbar halten.
    Skript und Styles tragen die Version im Namen (?v=), damit nie Teile verschiedener Versionen zusammen laufen.
    Versionspflege: APP_VERSION in app.js, VERSION hier, ?v= in index.html — immer alle drei gleich setzen.
    assessment.enc.json ist absichtlich nicht in CRITICAL: fehlt sie, soll die Installation trotzdem gelingen. */
-const VERSION = '3.6';
+const VERSION = '3.7';
 const CACHE = 'gesundheit-v' + VERSION.replace('.', '-');
 const ASSETS = ['lib.js', 'app.css', 'coach.js', 'assessment.js', 'app.js'].map(f => f + '?v=' + VERSION);
 const CRITICAL = ['index.html', ...ASSETS, 'data.enc.json'];
