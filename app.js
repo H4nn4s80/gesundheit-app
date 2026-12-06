@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 /* Versionspflege: APP_VERSION hier, VERSION in sw.js und ?v= in index.html immer gemeinsam erhöhen. */
-const APP_VERSION = '3.8';
+const APP_VERSION = '3.9';
 // Im Test-Repo direkt das laufend aktualisierte Datenpaket der bisherigen App lesen
 const DATA_URL = location.pathname.startsWith('/gesundheit-neu/') ? '/gesundheit-app/data.enc.json' : 'data.enc.json';
 // Eigene Datei, vom Daten-Export unberührt. Fehlt sie, bleibt der Rest der App nutzbar.
