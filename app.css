@@ -1,4 +1,3 @@
-/* Layout: eine Spalte auf farbigem Verlaufsgrund, Inhalte auf Glasflächen, schwebende Tab-Leiste. */
 :root {
   --bg: #eef1f8;
   --fg: #12151c;
@@ -63,8 +62,6 @@ a { color: inherit; text-decoration: none; }
 [class*="c-"] { --c2: color-mix(in srgb, var(--c) 52%, #fff); }
 .tint { color: color-mix(in srgb, var(--c) 72%, var(--fg)); }
 
-/* Glas — etwas leichteres Blur; bei reduzierter Transparenz solide Flächen.
-   Die Tab-Leiste bleibt bewusst undurchsichtig und ohne Blur: iOS koppelt Blur/fixed an den Scroll. */
 .card, .list, .lock, .seg, .demoBar, .netBar {
   background: var(--glass);
   -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
@@ -102,7 +99,6 @@ a { color: inherit; text-decoration: none; }
 .msg { min-height: 22px; font-size: 14px; color: var(--bad); }
 .link { color: var(--accent); min-height: 44px; align-self: flex-start; font-weight: 600; }
 
-/* Gerüst: die Seite selbst scrollt nicht. Nur .pane läuft. Die Leiste ist ein Flex-Fuß ohne fixed/absolute. */
 html:has(body.app-open) { height: 100%; overflow: hidden; padding-top: 0; padding-bottom: 0; }
 body.app-open { position: fixed; inset: 0; height: auto; overflow: hidden; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
 body.app-open #app { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
@@ -117,7 +113,6 @@ body.app-open #app { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; 
 .card { border-radius: 28px; padding: 18px; }
 .empty { color: var(--muted); font-size: 15px; padding: 8px 0; }
 
-/* Flex-Fuß: kein position fixed/absolute, kein transform, kein backdrop-filter — dann kann iOS die Leiste nicht vom Viewport lösen. */
 .tabDock { flex: none; display: flex; justify-content: center; z-index: 20; padding: 8px max(12px, env(safe-area-inset-left, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-right, 0px)); }
 .tabs { width: min(100%, 500px); display: flex; gap: 0; padding: 5px; border-radius: 34px; background: color-mix(in srgb, var(--bar) 88%, var(--bg)); border: 1px solid var(--edge); box-shadow: var(--shadow), inset 0 1px 0 var(--edge); }
 .tabs a { flex: 1; min-width: 0; min-height: 54px; border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; letter-spacing: -.01em; font-weight: 650; color: var(--muted); }
