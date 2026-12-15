@@ -24,7 +24,7 @@ Die Zugangstoken beider Anbieter erneuern sich bei der Nutzung. Ihr aktueller St
 
 Garmin- und Withings-Refresh-Token aus `ZUGANGSDATEN` werden nur beim ersten Lauf gelesen; danach gilt der Stand in `state/token.enc.json`. Nach dem Erneuern von `ZUGANGSDATEN` den Workflow einmal von Hand mit „Zugangstoken neu aus den Secrets lesen“ starten.
 
-Das Protokoll enthält pro Lauf nur eine Statuszeile ohne Messwerte. `extend_export.py`, `vo2_attribution.py` und `canonical_data.py` stammen unverändert aus dem bisherigen Export.
+Das Protokoll enthält pro Lauf nur eine Statuszeile ohne Messwerte.
 
 ## Withings-Fehlerdiagnose
 

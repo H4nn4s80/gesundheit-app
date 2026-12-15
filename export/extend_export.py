@@ -1,9 +1,4 @@
-"""Ergänzt ausschließlich vorhandene Snapshots, ohne Anbieterzugriff."""
-import json
-from pathlib import Path
-from datetime import datetime
-from zoneinfo import ZoneInfo
-EXTRA=[('hrv','HRV · Nachtdurchschnitt','ms','Herz','line'),('bbhigh','Body Battery · Höchstwert','Punkte','Aktivität','line'),('bblow','Body Battery · Tiefstwert','Punkte','Aktivität','line'),('bbcharged','Body Battery · Ladung','Punkte','Aktivität','bar'),('vo2run','VO₂max · Laufen / allgemein','ml/kg/min','Aktivität','line'),('vo2row','VO₂max · Rudern','ml/kg/min','Aktivität','line'),('respawake','Atemfrequenz · wach','Atemzüge/min','Herz','line'),('respsleep','Atemfrequenz · Schlaf','Atemzüge/min','Schlaf','line'),('load','Akute Trainingslast','Punkte','Aktivität','line'),('chronic','Chronische Trainingslast','Punkte','Aktivität','line'),('acwr','ACWR','Verhältnis','Aktivität','line'),('visceral','Viszerales Fett','Index','Körpermaße','line'),('pwv','Pulswellengeschwindigkeit','m/s','Herz','line'),('vascular','Vaskuläres Alter','Jahre','Herz','line'),('nerve','Nervengesundheit','Punkte','Körpermaße','line')]
+"""Trainingsstatus und Aktivitätsdatensatz für den laufenden Export."""
 STATUS={'BALANCED':'Ausgeglichen','UNBALANCED':'Unausgeglichen','LOW':'Niedrig','POOR':'Schwach','NONE':'Nicht verfügbar','NO_DATA':'Keine Daten','UNKNOWN':'Unbekannt','OPTIMAL':'Optimal','HIGH':'Hoch','VERY_HIGH':'Sehr hoch'}
 SPORTS={'indoor_cycling':'Indoor-Radfahren','indoor_rowing':'Indoor-Rudern','rowing':'Rudern','running':'Laufen','trail_running':'Traillauf','cycling':'Radfahren','e_bike_mountain':'E-Mountainbike','hiking':'Wandern','multi_sport':'Multisport','strength_training':'Krafttraining','walking':'Gehen','swimming':'Schwimmen','e_bike_fitness':'E-Bike','hiit':'HIIT','track_running':'Bahnlauf','treadmill_running':'Laufband','paddelball':'Padel'}
 TE_LABELS={'AEROBIC_BASE':'Aerobe Basis','TEMPO':'Tempo','RECOVERY':'Erholung','ANAEROBIC_CAPACITY':'Anaerobe Kapazität','VO2MAX':'VO₂max','LACTATE_THRESHOLD':'Laktatschwelle','SPEED':'Schnelligkeit'}
@@ -96,53 +91,3 @@ def activity_record(a):
  if all(isinstance(z,(int,float)) for z in zones) and sum(zones)>0:extra['hrZonesMinutes']=[round(z/60,1) for z in zones]
  r.update({k:v for k,v in extra.items() if v is not None})
  return r
-def extend(data):
- series={k:{} for k,*_ in EXTRA};activities={};training={}
- def add(k,d,v,note=None):
-  if not isinstance(v,(int,float)) or v<0 or not d:return
-  p={'date':d,'value':round(v,3),'source':'Garmin' if k not in {'visceral','pwv','vascular','nerve'} else 'Withings'}
-  if note:p['note']=note
-  series[k][d]=p
- for file in sorted(Path('/workspace/withings/data').glob('*.json')):
-  raw=json.loads(file.read_text())
-  for g in sorted(raw.get('measures_raw',{}).get('body',{}).get('measuregrps',[]),key=lambda g:g['date']):
-   if g.get('attrib') in (1,4) or g.get('category',1)!=1:continue
-   vals={m['type']:m['value']*10**m['unit'] for m in g.get('measures',[])}
-   if 9 in vals or 10 in vals:continue
-   day=datetime.fromtimestamp(g['date'],ZoneInfo('Europe/Berlin')).date().isoformat()
-   for t,k in {170:'visceral',91:'pwv',155:'vascular',167:'nerve'}.items():add(k,day,vals.get(t))
- for file in sorted(Path('/workspace/garmin/data').glob('*.json')):
-  raw=json.loads(file.read_text());ranges=raw.get('ranges') or {}
-  for day,r in raw.get('daily',{}).items():
-   s=r.get('stats') or {}
-   for f,k in [('bodyBatteryHighestValue','bbhigh'),('bodyBatteryLowestValue','bblow'),('bodyBatteryChargedValue','bbcharged')]:add(k,day,s.get(f))
-   r=r.get('respiration') or {}
-   for f,k in [('avgWakingRespirationValue','respawake'),('avgSleepRespirationValue','respsleep')]:add(k,day,r.get(f))
-  for h in (ranges.get('hrv_range') or {}).get('hrvSummaries',[]):
-   base=h.get('baseline') or {};lo=base.get('balancedLow');hi=base.get('balancedUpper')
-   note='Status: '+STATUS.get(h.get('status'),'Nicht eingeordnet')
-   if lo is not None and hi is not None:note+=f' · Basisbereich: {lo}–{hi} ms'
-   add('hrv',h.get('calendarDate'),h.get('lastNightAvg'),note)
-  for b in ranges.get('body_battery') or []:
-   day=b.get('date');vs=[a[1] for a in b.get('bodyBatteryValuesArray',[]) if isinstance(a[1],(int,float)) and a[1]>=0]
-   for k,v in [('bbhigh',max(vs) if vs else None),('bblow',min(vs) if vs else None),('bbcharged',b.get('charged'))]:
-    if day not in series[k]:add(k,day,v)
-  maxrows=ranges.get('max_metrics_range') or []
-  recent=(ranges.get('training_status') or {}).get('mostRecentVO2Max')
-  if recent:maxrows=maxrows+[recent]
-  for m in maxrows:
-   for f,k in [('generic','vo2run'),('rowing','vo2row')]:
-    v=m.get(f) or {};add(k,v.get('calendarDate'),v.get('vo2MaxPreciseValue',v.get('vo2MaxValue')),'Garmin allgemein; Sportzuordnung nicht separat bestätigt' if f=='generic' else None)
-  ingest_training_status(ranges, add, training)
-  for a in raw.get('activities') or []:
-   key=a.get('activityId') or a.get('startTimeLocal');local=a.get('startTimeLocal')
-   if not local:continue
-   sport=SPORTS.get((a.get('activityType') or {}).get('typeKey'),'Sonstige Aktivität')
-   activities[key]=activity_record(a)
- for k,n,u,c,t in EXTRA:
-  data['metrics'].append({'id':k,'name':n,'unit':u,'category':c,'chart':t,'points':[dict(v,unit=u) for _,v in sorted(series[k].items())]})
- data['activities']=sorted(activities.values(),key=lambda a:(a['date'],a['time']),reverse=True)
- data['training']=sorted(training.values(),key=lambda a:a['date'],reverse=True)
- data['notes'].append('Trainingsstatus und Trainingslast kommen aus Garmin-Statusabfragen; fehlen neuere Tage, bleibt der letzte vorhandene Stand stehen und wird so gekennzeichnet. Nervengesundheit: Withings Typ 167; keine medizinische Interpretation.')
- from vo2_attribution import finalize_vo2_metrics
- return finalize_vo2_metrics(data)
