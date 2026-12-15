@@ -39,7 +39,8 @@ jobs:
           python-version: '3.12'
       - name: Kryptografie installieren
         if: steps.zeit.outputs.faellig == 'true'
-        run: python -m pip install --quiet --only-binary=:all: -r tools/requirements.txt
+        run: |
+          python -m pip install --quiet --only-binary=:all: -r tools/requirements.txt
       - name: Tagesbefund prüfen und verschlüsseln
         if: steps.zeit.outputs.faellig == 'true'
         env:
@@ -48,6 +49,7 @@ jobs:
       - name: Nur den geprüften Umschlag veröffentlichen
         if: steps.zeit.outputs.faellig == 'true'
         run: |
+          if [ ! -f assessment.enc.json ]; then exit 0; fi
           git add -- assessment.enc.json
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
