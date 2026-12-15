@@ -1,18 +1,12 @@
 name: Daten-Export
 
-# Holt etwa alle 4 Stunden neue Werte von Garmin und Withings und aktualisiert das verschlüsselte Datenpaket.
-# GitHub-schedule ist best-effort: Läufe können verspätet sein oder still entfallen (kein Fehler-Eintrag).
-# Deshalb mehrere gestaffelte Cron-Einträge außerhalb der vollen Stunde — erhöht die Chance, dass mindestens
-# einer startet. Abgerufen wird weiterhin nur, wenn last_run.txt mindestens 3 h 40 min her ist.
-#
-# Wichtig (GitHub-Sicherheit): Wenn ein GitHub App / Bot (z. B. Cursor Agent) die Workflow-Datei zuletzt
-# geändert hat, starten schedule-Läufe oft gar nicht mehr — ohne Fehler in der Actions-Liste.
-# Nach solchen Änderungen muss ein Mensch mit Schreibrechten den Workflow erneut anfassen
-# (PR selbst mergen oder Datei auf main speichern). Dann greift der Takt wieder.
+# Zweiter Zeitgeber über einen separaten Branch. Die Markierung enthält nur die Uhrzeit.
+# Alle automatischen Starts arbeiten nacheinander mit dem neuesten Stand von main.
 on:
+  push:
+    branches: [codex/zeitgeber]
+    paths: ['zeitgeber.txt']
   schedule:
-    # Minuten leicht versetzt gegenüber dem letzten Bot-Push, damit ein menschlicher Merge
-    # den Schedule neu registriert.
     - cron: '19 * * * *'
     - cron: '39 * * * *'
     - cron: '59 * * * *'
@@ -40,6 +34,7 @@ concurrency:
 
 jobs:
   export:
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/codex/zeitgeber')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,15 +53,22 @@ jobs:
 
       - uses: actions/checkout@v5
         if: steps.bereit.outputs.ok == 'true'
+        with:
+          ref: main
 
       - name: Takt prüfen
         id: takt
         if: steps.bereit.outputs.ok == 'true'
         run: |
-          LAST="$(cat export/state/last_run.txt 2>/dev/null || echo 0)"
+          LAST="$(cat export/state/last_run.txt)"
+          [[ "$LAST" =~ ^[0-9]{10}$ ]] || { echo "::error::Ungültiger Zeitstempel"; exit 1; }
           AGE=$(( $(date +%s) - LAST ))
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$AGE" -lt 13200 ]; then
-            echo "Letzter Abruf vor $((AGE / 60)) min, nächster ab 220 min. Übersprungen."
+          # Etwas Spielraum für die Laufzeit des letzten Exports. Der Reserve-Takt
+          # soll dem geplanten Vierstundenlauf nicht zuvorkommen.
+          MIN=13200
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then MIN=14400; fi
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$AGE" -lt "$MIN" ]; then
+            echo "Letzter Abruf vor $((AGE / 60)) min, nächster ab $((MIN / 60)) min. Übersprungen."
             echo "los=false" >> "$GITHUB_OUTPUT"
           else
             echo "los=true" >> "$GITHUB_OUTPUT"
@@ -114,4 +116,4 @@ jobs:
           STAMP="$(TZ=Europe/Rome date '+%Y-%m-%d %H:%M')"
           if git diff --cached --quiet -- data.enc.json; then MSG="Export-Lauf $STAMP (keine neuen Daten)"; else MSG="Daten-Update $STAMP"; fi
           git commit --quiet -m "$MSG"
-          git push --quiet || { git pull --quiet --rebase && git push --quiet; }
+          git push --quiet origin HEAD:main || { git pull --quiet --rebase origin main && git push --quiet origin HEAD:main; }

@@ -1,0 +1,59 @@
+name: Tagesbefund
+
+on:
+  push:
+    branches: [main]
+    paths: ['tools/tagesbefund.py', '.github/workflows/tagesbefund.yml']
+  workflow_run:
+    workflows: ['Daten-Export']
+    types: [completed]
+    branches: [main, codex/zeitgeber]
+  schedule:
+    - cron: '17 8,9,11,15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tagesbefund
+  cancel-in-progress: false
+
+jobs:
+  befund:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ab 10 Uhr Ortszeit
+        id: zeit
+        run: |
+          if [ "$(TZ=Europe/Berlin date +%H)" -ge 10 ]; then echo "faellig=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v5
+        if: steps.zeit.outputs.faellig == 'true'
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        if: steps.zeit.outputs.faellig == 'true'
+        with:
+          python-version: '3.12'
+      - name: Kryptografie installieren
+        if: steps.zeit.outputs.faellig == 'true'
+        run: |
+          python -m pip install --quiet --only-binary=:all: -r tools/requirements.txt
+      - name: Tagesbefund prüfen und verschlüsseln
+        if: steps.zeit.outputs.faellig == 'true'
+        env:
+          HEALTH_APP_PASSWORD: ${{ secrets.HEALTH_APP_PASSWORD }}
+        run: python tools/tagesbefund.py
+      - name: Nur den geprüften Umschlag veröffentlichen
+        if: steps.zeit.outputs.faellig == 'true'
+        run: |
+          if [ ! -f assessment.enc.json ]; then exit 0; fi
+          git add -- assessment.enc.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Tagesbefund $(TZ=Europe/Berlin date +%F)"
+          # Keine möglichen parallelen Befunde überschreiben. Beim nächsten Lauf neu prüfen.
+          git push --quiet origin HEAD:main

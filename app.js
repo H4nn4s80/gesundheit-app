@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 /* Versionspflege: APP_VERSION hier, VERSION in sw.js und ?v= in index.html immer gemeinsam erhöhen. */
-const APP_VERSION = '3.10';
+const APP_VERSION = '3.11';
 // Im Test-Repo direkt das laufend aktualisierte Datenpaket der bisherigen App lesen
 const DATA_URL = location.pathname.startsWith('/gesundheit-neu/') ? '/gesundheit-app/data.enc.json' : 'data.enc.json';
 // Eigene Datei, vom Daten-Export unberührt. Fehlt sie, bleibt der Rest der App nutzbar.
@@ -330,7 +330,7 @@ function viewMehr() {
 </form></section>
 <section class="sec"><div class="secHead"><h2>Verknüpfungen</h2></div><div class="list">${garmlinkRow()}</div></section>
 <section class="sec"><div class="secHead"><h2>Daten</h2></div><div class="card stack">
-<p>${IS_DEMO ? 'Du siehst erfundene Beispieldaten.' : `Stand ${built && !isNaN(built) ? built.toLocaleString('de-DE', { dateStyle: 'long', timeStyle: 'short' }) : fmtDate(TODAY, { dateStyle: 'long' })}`}</p>
+<p id="dataStamp">${IS_DEMO ? 'Du siehst erfundene Beispieldaten.' : `Stand ${built && !isNaN(built) ? built.toLocaleString('de-DE', { dateStyle: 'long', timeStyle: 'short' }) : fmtDate(TODAY, { dateStyle: 'long' })}`}</p>
 <p class="note">${nf(DATA.metrics.length, 0, 0)} Kennzahlen, ${nf(DATA.activities.length, 0, 0)} Aktivitäten.</p>
 ${(DATA.notes || []).length ? `<details class="notes"><summary>Hinweise zu den Daten</summary><p class="note">${esc(DATA.notes.join(' '))}</p></details>` : ''}
 ${IS_DEMO ? '' : '<button class="btn" id="refreshBtn">Neue Daten laden</button>'}<p class="note" id="refreshMsg" role="status"></p></div></section>
@@ -351,23 +351,28 @@ function resetAssessment() { asmtGen += 1; asmt = { status: 'idle', report: null
 function routeIfBefund() {
   if (tab === 'befund' && (location.hash.slice(1) || 'heute') === 'befund') route();
 }
-async function loadAssessment(gen) {
+async function loadAssessment(gen, quiet = false) {
+  const keep = quiet && asmt.status === 'ready';
   try {
-    const r = await fetch(ASSESSMENT_URL, { cache: 'no-store' });
+    const r = await fetch(ASSESSMENT_URL, networkOptions());
     if (gen !== asmtGen) return;
+    if (keep && !r.ok) return;
     if (r.status === 404) { asmt = { status: 'missing', report: null, note: ASMT_MISSING }; routeIfBefund(); return; }
     if (!r.ok) { asmt = { status: 'fail', report: null, note: ASMT_LOAD }; routeIfBefund(); return; }
     const e = await r.json();
     if (gen !== asmtGen) return;
+    if (keep && (!validEnvelope(e) || asmt.iv === e.iv)) return;
     if (!validEnvelope(e)) { asmt = { status: 'bad', report: null, note: ASMT_FORMAT }; routeIfBefund(); return; }
     const key = await assessmentKey(e);
+    if (gen !== asmtGen || (keep && !key)) return;
     if (!key) { asmt = { status: 'locked', report: null, note: ASMT_LOCKED }; routeIfBefund(); return; }
     const raw = await decryptBytes(key, e, AAD_ASSESSMENT);
     if (gen !== asmtGen) return;
     const report = Assessment.normalize(raw);
-    asmt = report ? { status: 'ready', report, note: '' } : { status: 'bad', report: null, note: ASMT_FORMAT };
+    if (keep && (!report || Date.parse(report.items[0].assessedAt) < Date.parse(asmt.report.items[0].assessedAt))) return;
+    asmt = report ? { status: 'ready', report, note: '', iv: e.iv } : { status: 'bad', report: null, note: ASMT_FORMAT };
   } catch {
-    if (gen !== asmtGen) return;
+    if (gen !== asmtGen || keep) return;
     asmt = { status: 'fail', report: null, note: ASMT_FAIL };
   }
   routeIfBefund();
@@ -456,8 +461,11 @@ const AAD_ASSESSMENT = 'gesundheit-assessment-v1';
 function validEnvelope(e) {
   return !!e && e.format === 'gesundheit-v1' && e.algorithm === 'AES-GCM-256' && e.kdf === 'PBKDF2-SHA256' && Number.isInteger(e.iterations) && e.iterations >= 600000 && e.iterations <= 5000000 && typeof e.salt === 'string' && typeof e.iv === 'string' && typeof e.ciphertext === 'string';
 }
+function networkOptions() {
+  return { cache: 'no-store', signal: window.AbortSignal?.timeout?.(25000) };
+}
 async function loadEnvelope() {
-  const r = await fetch(DATA_URL, { cache: 'no-store' }); if (!r.ok) throw new Error('Datenpaket nicht verfügbar');
+  const r = await fetch(DATA_URL, networkOptions()); if (!r.ok) throw new Error('Datenpaket nicht verfügbar');
   const e = await r.json();
   if (!validEnvelope(e)) throw new Error('Ungültiges Datenpaket');
   return e;
@@ -524,7 +532,9 @@ document.addEventListener('focusin', ev => {
   setTimeout(reveal, 320);
 });
 
-function start(data, demoMode) {
+let refreshJob = null, dataIV = null, lastResume = 0;
+function start(data, demoMode, iv = null) {
+  refreshJob = null; dataIV = iv; lastResume = 0;
   Coach.reset();
   resetAssessment();
   DATA = prepare(data); IS_DEMO = !!demoMode;
@@ -533,6 +543,7 @@ function start(data, demoMode) {
   route();
 }
 function showLock(msg = '') {
+  refreshJob = null; dataIV = null;
   resetAssessment();
   setShell(false);
   DATA = null; sessionKey = null; sessionBase = null; sessionKeyId = null; $('#app').hidden = true; $('#view').innerHTML = ''; $('#lock').hidden = false; $('#lockMsg').textContent = msg; $('#password').value = '';
@@ -543,11 +554,54 @@ async function logout() {
   if (PREVIEW) { location.hash = 'heute'; return; }
   history.replaceState(null, '', location.pathname); showLock();
 }
-async function refresh() {
-  const msg = $('#refreshMsg'); msg.textContent = 'Wird geladen …';
-  if (!navigator.onLine) { msg.textContent = 'Offline — Aktualisieren nicht möglich.'; syncNetBar(); return; }
-  try { const e = await loadEnvelope(); const d = await decrypt(sessionKey, e); DATA = prepare(d); resetAssessment(); route(); $('#refreshMsg').textContent = 'Daten sind aktuell.'; }
-  catch (err) { if (err.name === 'OperationError') { try { await idb('delete'); } catch {} showLock('Das Datenpaket wurde neu verschlüsselt. Bitte Passwort eingeben.'); } else msg.textContent = 'Laden nicht möglich. Bitte Verbindung prüfen.'; }
+async function refresh(automatic = false) {
+  if (!DATA || !sessionKey || IS_DEMO || PREVIEW || refreshJob) return;
+  const notify = text => { const el = $('#refreshMsg'); if (!automatic && el) el.textContent = text; };
+  if (!navigator.onLine) { notify('Offline. Bitte Verbindung prüfen.'); syncNetBar(); return; }
+  const job = {}, key = sessionKey;
+  refreshJob = job;
+  const active = () => refreshJob === job && key === sessionKey && DATA && !IS_DEMO;
+  notify('Wird geladen …');
+  // Ein neuer Befund ist auch bei unverändertem Datenpaket möglich.
+  const pending = asmt.status === 'loading';
+  if (asmt.status === 'idle') asmt.status = 'loading';
+  const report = pending ? null : loadAssessment(++asmtGen, true);
+  try {
+    const e = await loadEnvelope();
+    if (!active()) return;
+    if (e.iv !== dataIV) {
+      const d = await decrypt(key, e);
+      if (!active()) return;
+      if (Date.parse(d.built) < Date.parse(DATA.built)) {
+        notify('Der vorhandene Stand ist neuer.'); return;
+      }
+      const y = Lib.scrollTop();
+      DATA = prepare(d); dataIV = e.iv;
+      // Eingaben, offene Details und das Gespräch beim Wechsel der App erhalten.
+      if (tab === 'mehr' && automatic) {
+        const label = $('#dataStamp');
+        if (label && d.built) label.textContent = 'Stand ' + new Date(d.built).toLocaleString('de-DE', { dateStyle: 'long', timeStyle: 'short' });
+      } else if (tab !== 'coach' && tab !== 'befund' && !/^#[ma]-/.test(location.hash)) {
+        route(); Lib.scrollToPos(y);
+      }
+    }
+    notify('Datenpaket geprüft.');
+  } catch (err) {
+    if (!active()) return;
+    if (!automatic && err.name === 'OperationError') {
+      try { await idb('delete'); } catch {}
+      if (active()) showLock('Das Datenpaket wurde neu verschlüsselt. Bitte Passwort eingeben.');
+    } else notify('Laden nicht möglich. Bitte Verbindung prüfen.');
+  } finally {
+    await report;
+    if (refreshJob === job) refreshJob = null;
+  }
+}
+function resume() {
+  if (document.visibilityState !== 'visible' || !navigator.onLine || !DATA || IS_DEMO || !sessionKey) return;
+  if (refreshJob || Date.now() - lastResume < 1500) return;
+  lastResume = Date.now();
+  refresh(true);
 }
 let unlockFails = 0, unlockUntil = 0;
 $('#unlockForm').addEventListener('submit', async ev => {
@@ -566,7 +620,7 @@ $('#unlockForm').addEventListener('submit', async ev => {
         catch { await idb('put', { id: sessionKeyId, key }); }
       } else await idb('delete');
     } catch {}
-    msg.textContent = ''; $('#password').value = ''; start(d, false);
+    msg.textContent = ''; $('#password').value = ''; start(d, false, e.iv);
   } catch (err) {
     if (err.name === 'OperationError') {
       unlockFails += 1;
@@ -595,6 +649,9 @@ async function boot() {
   window.addEventListener('online', syncNetBar);
   window.addEventListener('offline', syncNetBar);
   if (PREVIEW) { start(demo(), true); syncNetBar(); return; }
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
+  window.addEventListener('online', () => { lastResume = 0; resume(); });
   // Aufräumen: gespeicherter PIN-Zugang der früheren App-Version wird nicht mehr gebraucht.
   // Aufräumen: die beendete Testversion unter /gesundheit-neu/ (gleiche Adresse, eigener Service Worker) abmelden.
   try { for (const r of await navigator.serviceWorker.getRegistrations()) if (new URL(r.scope).pathname.startsWith('/gesundheit-neu/')) await r.unregister(); } catch {}
@@ -612,12 +669,12 @@ async function boot() {
     });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       // Auf dem iPhone startet die installierte App oft nicht neu, sondern wird nur wieder angezeigt: dann nach Updates sehen.
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      if (reg?.update) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
     }).catch(() => {});
   }
   try {
     const rec = await idb('get');
-    if (rec?.key) { const e = await loadEnvelope(); if (keyId(e) === rec.id) { const d = await decrypt(rec.key, e); sessionKey = rec.key; sessionBase = rec.base || null; sessionKeyId = rec.id; start(d, false); syncNetBar(); return; } await idb('delete'); }
+    if (rec?.key) { const e = await loadEnvelope(); if (keyId(e) === rec.id) { const d = await decrypt(rec.key, e); sessionKey = rec.key; sessionBase = rec.base || null; sessionKeyId = rec.id; start(d, false, e.iv); syncNetBar(); return; } await idb('delete'); }
   } catch {}
   showLock();
   syncNetBar();

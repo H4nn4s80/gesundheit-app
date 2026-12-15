@@ -25,6 +25,7 @@ def main():
         path = ROOT / rel
         if path.exists():
             failed |= run(['node', str(path)])
+    failed |= run([sys.executable, 'tools/test_tagesbefund.py', '-v'])
     failed |= run([sys.executable, '-m', 'unittest', 'discover', '-s', 'export/tests', '-v'])
     return 1 if failed else 0
 

@@ -98,8 +98,8 @@ window.GesundheitAssessment = (() => {
   }
   function verdictOf(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const level = levelOf(raw.level || raw.tone || raw.status) || 'mid';
-    const label = clip(raw.label || raw.title || LEVEL_LABEL[level], 40) || LEVEL_LABEL[level];
+    const level = raw.level === 'neutral' ? 'neutral' : levelOf(raw.level || raw.tone || raw.status) || 'mid';
+    const label = clip(raw.label || raw.title || LEVEL_LABEL[level], 40) || LEVEL_LABEL[level] || 'Tagesvergleich';
     const text = clip(raw.text || raw.summary || '', 2000);
     if (!label && !text) return null;
     return { level, label, text };
@@ -226,6 +226,9 @@ window.GesundheitAssessment = (() => {
     const v = item.verdict;
     if (!v) return '';
     const date = when(item.assessedAt);
+    if (v.level === 'neutral') {
+      return `<section class="card verdict c-blue">${date ? `<p class="when">${esc(date)}</p>` : ''}<h2 class="tint">${esc(v.label)}</h2><p>${esc(v.text)}</p></section>`;
+    }
     return `<section class="card verdict c-${LEVEL_COLOR[v.level] || 'amber'}"><div class="ampel" role="img" aria-label="Ampel: ${esc(v.label)}">${['good', 'mid', 'bad'].map(id => `<span class="lamp ${id}${id === v.level ? ' on' : ''}"></span>`).join('')}</div>${date ? `<p class="when">${esc(date)}</p>` : ''}<h2 class="tint">${esc(v.label)}</h2>${v.text ? `<p>${esc(v.text)}</p>` : ''}${item.source ? `<p class="note">Quelle: ${esc(item.source)}</p>` : ''}</section>`;
   }
   function renderBody(item, compact) {
@@ -252,7 +255,7 @@ window.GesundheitAssessment = (() => {
   function render(model, opt = {}) {
     chartSeq = 0;
     const cur = model.items[0], rest = model.items.slice(1);
-    let h = '<header class="head"><p class="eyebrow">Externer Coach</p><h1>Beurteilung</h1></header>';
+    let h = '<header class="head"><p class="eyebrow">Befund</p><h1>Beurteilung</h1></header>';
     h += renderBody(cur, false);
     if (rest.length) {
       h += `<section class="sec"><div class="secHead"><h2>Frühere Beurteilungen</h2><small>${rest.length}</small></div><div class="card priors">`;
@@ -266,7 +269,7 @@ window.GesundheitAssessment = (() => {
     h += `<p class="note">${opt.demo ? 'Beispielansicht mit erfundenen Werten. In der echten App liegt die Beurteilung verschlüsselt in assessment.enc.json.' : 'Erstellt außerhalb der App und hier nur angezeigt. Die Datei heißt assessment.enc.json und bleibt verschlüsselt.'}</p>`;
     return h;
   }
-  const frame = inner => `<header class="head"><p class="eyebrow">Externer Coach</p><h1>Beurteilung</h1></header><section class="card stack">${inner}</section>`;
+  const frame = inner => `<header class="head"><p class="eyebrow">Befund</p><h1>Beurteilung</h1></header><section class="card stack">${inner}</section>`;
   const pending = () => frame('<p class="note" role="status">Die Beurteilung wird geöffnet …</p>');
   const quiet = text => frame(`<p class="note">${esc(text)}</p>`);
 
