@@ -2,6 +2,7 @@ name: Checks
 
 on:
   push:
+    branches-ignore: [codex/zeitgeber]
   pull_request:
 
 permissions:

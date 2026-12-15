@@ -3,8 +3,8 @@
 Private Gesundheits-Web-App (Daten verschlüsselt).
 
 - App: `index.html`, `lib.js`, `app.css`, `app.js`, `coach.js`, `assessment.js`, `sw.js`
-- Daten: `data.enc.json`, alle 4 Stunden aktualisiert durch den Export in `export/`
-- Befund: optionale Coach-Beurteilung in `assessment.enc.json` (verschlüsselt, Schema in `docs/assessment.md`). Der Export fasst diese Datei nicht an.
+- Messwerte liegen verschlüsselt in `data.enc.json`. Ziel ist ein Abruf alle vier Stunden.
+- Der Tagesvergleich liegt verschlüsselt in `assessment.enc.json`. Verfahren und Format sind in [docs/assessment.md](docs/assessment.md) beschrieben.
 - Icons: `apple-touch-icon.png` (iPhone-Homescreen), `icon-192.png` / `icon-512.png`
 - Live: https://h4nn4s80.github.io/gesundheit-app/
 
@@ -20,6 +20,8 @@ Sonst bekommt das iPhone die Änderung nicht (Service-Worker-Cache). Neues Homes
 
 ## Automatischer Daten-Takt
 
-Der Workflow `Daten-Export` startet stündlich (Minuten 19/39/59 UTC), holt aber nur ab, wenn der letzte Lauf mindestens 3 h 40 min her ist.
+Eine geplante Codex-Aufgabe aktualisiert nur den UTC-Zeitstempel in `zeitgeber.txt` auf dem separaten Branch `codex/zeitgeber`. Dieser Branch wird nie in `main` übernommen. Bei Änderungen der Export-Workflowdatei auf `main` muss auch die Fassung auf dem Zeitgeber-Branch geprüft werden. Der Trigger selbst enthält keine Zugangsdaten.
 
-**Bekannte Falle:** Wenn ein Bot (z. B. Cursor Agent) `.github/workflows/daten-export.yml` zuletzt geändert hat, lässt GitHub die `schedule`-Starts oft still ausfallen. Abhilfe: den Workflow-PR **selbst** mergen oder die Datei einmal als Mensch auf `main` speichern. Manueller Start unter Actions → Daten-Export → Run workflow bleibt immer möglich.
+Der Workflow `Daten-Export` liest den aktuellen Stand von `main` erst nach der Freigabe der gemeinsamen Warteschlange. Der Zeitgeber wartet mindestens 220 Minuten seit dem letzten Abruf. Als Reserve prüft der GitHub-Zeitplan zu den Minuten 19, 39 und 59 mit 240 Minuten Mindestabstand. Beide Auslöser können sich verspäten. Bei unveränderten Messwerten bleibt der Stand im Datenpaket gleich. Den Versuch zeigt `export/state/last_run.txt` an. Ein manueller Start über Actions umgeht die Wartezeit.
+
+Beim Entsperren, bei der Rückkehr zur App und nach Wiederherstellung der Verbindung lädt die App den aktuellen Stand. Im Offline-Fall bleibt der letzte verfügbare Stand sichtbar. Unter „Mehr“ kann man weiterhin „Neue Daten laden“ wählen.

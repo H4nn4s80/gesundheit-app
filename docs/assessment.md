@@ -1,6 +1,14 @@
 # Coach-Beurteilung
 
-Die Seite **Befund** zeigt die Einschätzung eines externen Gesundheits-Coach-Bots. Der Bot schreibt die Beurteilung außerhalb der App. Die App entschlüsselt sie nur und zeichnet sie. Der Tab **Coach** (KI-Chat mit eigenem API-Schlüssel) bleibt davon unberührt.
+Die Seite **Befund** zeigt einen automatischen Tagesvergleich und frühere Beurteilungen. Der Tab **Coach** mit eigenem API-Schlüssel bleibt davon unabhängig.
+
+## Tagesablauf
+
+Der Workflow `Tagesbefund` prüft ab 10 Uhr in Europe/Berlin nach dem Datenexport und zusätzlich per Zeitplan den Stand auf `main`. Er verwendet ausschließlich das vorhandene verschlüsselte Paket. Er fragt keine Anbieter oder KI-Dienste ab. `tools/tagesbefund.py` verarbeitet den Klartext im Arbeitsspeicher. Das App-Passwort erhält nur der Verarbeitungsschritt. In Git gelangt nur der neu verschlüsselte und zur Kontrolle wieder geöffnete Umschlag.
+
+Gibt es bereits eine Beurteilung für den heutigen Kalendertag, bleibt sie unverändert, auch bei externer Herkunft. Bei fehlenden aktuellen Messwerten wartet der Lauf auf neue Daten. Fehlen die Nachtwerte, ist ab 14 Uhr ein gekennzeichneter Rückblick auf gestern möglich, sofern das Paket auch heutige Messungen enthält. Ungültige vorhandene Befunde stoppen die Veröffentlichung. Bei parallelen Änderungen scheitert der normale Git-Push und der nächste Lauf prüft den neuen Bestand erneut.
+
+Die neutrale Zusammenfassung vergleicht Schlaf, Ruhepuls und nächtliche HRV mit dem eigenen Durchschnitt der 28 vorherigen Kalendertage. Mindestens sieben Messtage sind nötig. Für Schritte und andere Tagessummen wird der abgeschlossene Vortag verwendet. Die Datei enthält bis zu 30 Beurteilungen. Die Werte dienen zur Selbstbeobachtung. Es gibt keine automatische Diagnose oder Trainingsfreigabe.
 
 Im Beispielmodus (Schaltfläche „Mit Beispieldaten ansehen“) liegt eine erfundene Beurteilung im Skript `assessment.js`. Es wird dabei nichts geladen und nichts gespeichert.
 
@@ -76,7 +84,9 @@ Eine Datei ist entweder **eine** Beurteilung oder ein Umschlag mit einem Array `
 | `series` | nein | Zahlenreihen für Diagramme. `charts` wird genauso gelesen |
 | `history` | nein | ältere Beurteilungen oder Kurzfassungen, nur wenn nicht `assessments` genutzt wird |
 
-`verdict`:
+`verdict`
+
+- `neutral` im Feld `level` zeigt den täglichen Vergleich ohne Ampel.
 
 | Feld | Bedeutung |
 |---|---|
